@@ -1,6 +1,6 @@
 # Decisions
 
-Why the rules in [design.md](design.md) are the way they are.
+Why the rules and the design in [design.md](design.md) are the way they are.
 
 How we choose: if the task is clear, we follow it. If not, we do what a bank would do. If that is not clear either, we change nothing and report it.
 
@@ -13,15 +13,15 @@ Here the task can be read in another way, and that reading gives a different out
 - **Considered:** the same steps as for a deposit. With 100 in and 30 out, a chargeback of the withdrawal would leave 40, so the client pays the 30 twice. Also considered: holding a credit of 30 for the client. That raises the total at the dispute, and a dispute must not change it.
 - **Cost:** a real claim about a withdrawal has no effect here except a report. A real system would give it its own process: look into the claim, perhaps credit the client for that time, and then keep the credit or take it back.
 
-### D2. A locked account still accepts dispute rows (R9)
+### D2. A locked account still accepts claims (R9)
 - **Why:** the lock stops the client from moving money. The partner must still be able to finish open disputes and send late claims for older deposits.
 - **Considered:** refusing everything. Then held money is stuck forever. Also considered: finishing open disputes but refusing new ones. Then a late claim is lost.
 - **Cost:** the balances of a locked account can still change.
 
-### D3. A dispute row does not create a client (R11)
+### D3. A claim does not create a client (R11)
 - **Why:** it can only work on a deposit that exists, so for a new client it is an error. A typo should not open an account.
 - **Considered:** creating a client for every valid row, or only for accepted rows.
-- **Cost:** a client that only appears in dispute rows is missing in the output. The other reading would show it with zeros.
+- **Cost:** a client that only appears in claims is missing in the output. The other reading would show it with zeros.
 
 ## Money
 
@@ -48,7 +48,7 @@ Here the task can be read in another way, and that reading gives a different out
 ### D8. On overflow, change nothing (R12)
 - **Why:** a wrong balance is worse than a refused row.
 - **Considered:** stopping the run, or using the largest possible value.
-- **Cost:** if a dispute overflows, its chargeback is ignored too, and the account stays open. This needs extreme amounts.
+- **Cost:** if a dispute overflows, its chargeback is ignored too, and the account stays open. This needs amounts of more than 900 trillion.
 
 ### D9. Zero is a valid amount (R13)
 - **Why:** it is a well-formed amount and does no harm. As a bad row, it would not create its client.
@@ -69,8 +69,9 @@ Here the task can be read in another way, and that reading gives a different out
 
 ### D12. A line break inside a field stops the run (P11)
 - **Why:** an open quote hides the rows after it, and the CSV library does not report it. No valid value of ours has a line break, so this is a simple sign that rows are hidden.
+- **Also:** a `\r` alone counts as a line break. It has no place in a value, and one kind of line end keeps the line numbers simple.
 - **Considered:** finding only quotes that are never closed. That misses two stray quotes that close each other and hide the rows between them. Turning quotes off, which refuses valid files.
-- **Cost:** a valid file with a note over several lines is refused. The hidden text is in memory before we can stop, and the library has no limit for it.
+- **Cost:** a valid file with a note over several lines is refused. So is a file that uses only `\r` as its line end, which is a very old format. The hidden text is in memory before we can stop, and the library has no limit for it.
 
 ### D13. Never guess a value (P2, P8, P9)
 - **Why:** rounding or cutting an amount changes money. Zeros after the fourth decimal change nothing, so they are fine.
@@ -82,10 +83,10 @@ Here the task can be read in another way, and that reading gives a different out
 - **Considered:** accepting it in columns we do not use.
 - **Cost:** a payment can be skipped because of a broken note.
 
-### D15. We correct the line numbers (P13)
-- **Why:** the position from the CSV library (`csv` 1.4.0) is wrong for us after blank lines and with Windows line endings. We know this from its source, and tests must confirm it.
-- **Considered:** using it as it is, or reporting the number of the row instead of the line.
-- **Cost:** a little more code.
+### D15. We work out the line numbers ourselves (P13)
+- **Why:** the position from the CSV library (`csv` 1.4.0) is wrong for us after blank lines and with Windows line endings. So we tell it that only `\n` ends a row, and add one `\n` after the input. Then every row has an end, and its line is the one before the reader's position. We know this from the source of the library, and tests must confirm it.
+- **Considered:** using the position as it is. Reporting the number of the row instead of the line. Splitting the lines ourselves, which is more code.
+- **Cost:** we must remove the `\r` of a Windows line ending ourselves.
 
 ## Output
 
@@ -109,8 +110,36 @@ Here the task can be read in another way, and that reading gives a different out
 - **Considered:** exit code 0, which hides the loss. Stopping without balances, which throws away a good result.
 - **Cost:** exit code 1 does not always mean that there are no balances.
 
+## Design
+
+### D20. A pure engine, with a thin reader around it
+- **Why:** the money rules can be read and tested without CSV, and the input rules without money. The same engine can be used in a server later.
+- **Considered:** one straight program, which is shorter but mixes the rules. Workers split by client, which use more cores but need queues, and still one shared check of the IDs. Several crates, but modules are enough here.
+- **Cost:** a few more files, and one engine uses one core.
+- **For a server:** if many streams carry payments for the same clients, they must share the accounts. That can be one engine for all, or the clients split over several engines, with one shared check of the IDs (R10). This structure allows both, but a server needs new rules for a stream that breaks, for a restart, and for the size of a row. We decide them when we design a server.
+
+### D21. One map with one record for each used ID
+- **Why:** one lookup answers if the ID is used, if it is a deposit, and in which state. Two structures could disagree.
+- **Considered:** reading the file twice and keeping only disputed deposits. That needs the least memory, but does not work for a pipe or a stream.
+- **Cost:** about 3.4 GB for 100 million IDs. This is an estimate, not a measurement.
+- **For much bigger files:** first, a map only for deposits and a set of bits for the other used IDs. After that, deposits on disk. Both change only the inside of `Engine`. There is no storage trait until there is a second storage.
+
+### D22. Two money types on whole numbers (R12, P9)
+- **Why:** an Amount cannot be negative, but available can. With two types, the compiler does not let us mix them up. Total is computed, so it cannot disagree with its parts. We still check that it fits, because otherwise held money could get stuck: a later resolve would overflow.
+- **Considered:** a decimal library. We need only four decimals and very strict reading, so it adds more than it saves. One signed type for everything, which allows negative amounts.
+- **Cost:** we read and print amounts ourselves. There are two limits to explain. The type of held allows more than a Balance, so it must never be converted to one.
+
+### D23. Two libraries: `csv` and `thiserror`
+- **Why:** `csv` handles quotes and commas, and `thiserror` keeps the error types short.
+- **Considered:** `serde` to match the columns. With it, `csv` reads `0x10` and `+1` as valid numbers, and a missing column can look like an empty amount. We must check the header and read every field ourselves anyway.
+- **Cost:** a little code to find the columns.
+
+### D24. One match for all claim steps (R8)
+- **Why:** the money moves and the next state is chosen in the same place, so they cannot get out of step. There is no catch-all arm, so the compiler asks about every pair when we add a state.
+- **Considered:** a separate type for each state. The state and the step both come from data while the program runs, so we would need a match anyway.
+- **Cost:** some of the nine arms look alike. The engine must still store the returned state.
+
 ## Known risks
 
 - **After a skipped row, later rows of that client may be decided on a wrong balance.** For example, a withdrawal is refused because the deposit before it was a bad row. The fix is to correct the row in its place and run the whole file again. This is safe, because every run starts from zero.
 - **A file that was cut short can look complete.** `deposit,1,3,50` cut to `deposit,1,3,5` is a valid row. A cut that leaves a bad row is only reported as a bad row. We cannot detect this from the file alone.
-- **An open quote in the last field of the last row, without a line end after it, is read as a normal value.** `deposit,1,3,"5` is read as 5. It hides no rows.

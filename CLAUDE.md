@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-How we work in this repo. The design is not decided here yet. When it is, it lives in `docs/design.md` (the rules and the design) and `docs/decisions.md` (the reasons), and this file gets the short version.
+How we work in this repo. The rules and the design are in `docs/design.md`, and the reasons are in `docs/decisions.md`. Read the rule before you change its code.
 
 ## How we work
 
@@ -22,10 +22,22 @@ Before saying something is done, run the checks and show me the result: `cargo f
 
 - No `unsafe`. No `unwrap`, `panic!` or unchecked indexing on anything that comes from input. `expect` only for something that can't happen, and the message says why.
 - No floats for money.
-- No `_ =>` when matching our own enums.
+- No `_ =>` when matching our own enums, also not inside a pair. Clippy does not find that one.
 - No trait until there are two implementations.
 - Comments say why, not what. Less code is better.
 - Ask before adding a dependency.
+
+## Design in short
+
+- A claim is a dispute, resolve or chargeback. A deposit or withdrawal is refused, a claim is ignored, and a row we can't read is a bad row.
+- The engine has no I/O, no async, no clock and no logging. It returns the reason, and the caller adds the line number and writes the message.
+- Money is a whole number of ten-thousandths: `Amount` is a `u64`, `Balance` is an `i64`. Checked arithmetic only, no `as`, and never convert held to a signed number.
+- An account works out all new values, checks them, total too, and only then changes.
+- Only the one match in `engine/deposit.rs` decides claim steps. It moves the money and returns the next state.
+- Nothing goes to stdout before the whole file is read. No `eprintln!` and no `env::args`, because both can panic.
+- We trim fields and read numbers ourselves, never with the CSV library.
+- `csv_io.rs` stays at about 150 lines without tests. Ask before a rare case makes it much longer.
+- The only libraries are `csv` and `thiserror`.
 
 ## Repo
 

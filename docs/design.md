@@ -1,11 +1,13 @@
-# Rules
+# Rules and design
 
-What the program does. The reasons are in [decisions.md](decisions.md).
+What the program does, and how it is built. The reasons are in [decisions.md](decisions.md).
 
 Every rule has an ID, and its tests are named after it, like `r1_short_description`.
 Balances are written as available / held / total.
 
 ## Words we use
+
+A **claim** is a dispute, resolve or chargeback row.
 
 Every row that is not blank ends in one of these ways, unless it stops the run (E3).
 
@@ -13,7 +15,7 @@ Every row that is not blank ends in one of these ways, unless it stops the run (
 |---|---|---|---|---|---|
 | Accepted | any type | change as in R1 to R5 | deposit, withdrawal | deposit, withdrawal | no |
 | Refused | deposit, withdrawal | unchanged | yes | yes, except for a repeated ID | yes |
-| Ignored | dispute, resolve, chargeback | unchanged | no | no | yes |
+| Ignored | claim | unchanged | no | no | yes |
 | Bad row | a row we cannot read as a transaction | unchanged | no | no | yes |
 
 ## R: money
@@ -25,16 +27,26 @@ Every row that is not blank ends in one of these ways, unless it stops the run (
 | R3 | A dispute moves the amount of the deposit from available to held. Available may go below zero. |
 | R4 | A resolve moves the amount back from held to available. The deposit can be disputed again. |
 | R5 | A chargeback takes the amount out of held and total, and locks the account. It is final for that deposit. |
-| R6 | Only an accepted deposit can be disputed. A dispute row for any other ID is ignored. |
-| R7 | A dispute, resolve or chargeback must name the client of the deposit. Otherwise it is ignored. |
-| R8 | A dispute row that does not fit the state of the deposit is ignored (see the table below). |
-| R9 | A locked account refuses deposits and withdrawals. It still accepts disputes, resolves and chargebacks. It is never unlocked. |
+| R6 | Only an accepted deposit can be disputed. A claim for any other ID is ignored. |
+| R7 | A claim must name the client of the deposit. Otherwise it is ignored. |
+| R8 | A claim that does not fit the state of the deposit is ignored (see the table below). |
+| R9 | A locked account refuses deposits and withdrawals. It still accepts claims. It is never unlocked. |
 | R10 | A transaction ID is used once, across all clients. A deposit or withdrawal with a used ID is refused, also if the first one was refused. |
 | R11 | A deposit or withdrawal creates its client, even if it is refused. A repeated ID does not. |
-| R12 | If available, held or total would not fit its type, a deposit is refused and a dispute is ignored. |
+| R12 | Available and total must fit a Balance, and held must fit an Amount. The account works out all new values first, checks them, and only then changes anything. If one does not fit, a deposit is refused and a dispute is ignored. |
 | R13 | An amount of zero is valid. A deposit of zero can be disputed and charged back like any other. |
 
 ### States of a deposit (R8)
+
+```mermaid
+stateDiagram-v2
+    [*] --> Normal: deposit accepted
+    Normal --> Disputed: dispute (R3)
+    Disputed --> Normal: resolve (R4)
+    Disputed --> ChargedBack: chargeback (R5)
+```
+
+Every other pair is ignored:
 
 | State | dispute | resolve | chargeback |
 |---|---|---|---|
@@ -46,7 +58,7 @@ Every row that is not blank ends in one of these ways, unless it stops the run (
 
 The first check that fails decides the outcome.
 
-| Step | Deposit or withdrawal | Dispute, resolve or chargeback |
+| Step | Deposit or withdrawal | Claim |
 |---|---|---|
 | 1 | Is the ID used? Refuse (R10). | Is the ID an accepted deposit? If not, ignore (R6). |
 | 2 | Mark the ID as used, and create the client if it is new (R11). | Is it the same client? If not, ignore (R7). |
@@ -56,6 +68,26 @@ The first check that fails decides the outcome.
 
 One result of R2: a withdrawal of zero is refused while available is below zero.
 
+### Limits (P9, R12)
+
+Money is a whole number of ten-thousandths.
+
+| Type | Stored as | Smallest | Largest |
+|---|---|---|---|
+| Amount | `u64` | 0 | 1844674407370955.1615 |
+| Balance | `i64` | -922337203685477.5808 | 922337203685477.5807 |
+
+So there are two limits for the amount of a deposit:
+
+| Amount | Result |
+|---|---|
+| above the largest Balance, but it fits an Amount | a valid row that is always refused (R12) |
+| above the largest Amount | a bad row (P9) |
+
+A withdrawal above the largest Balance is refused because the funds are too low (R2), not because of an overflow.
+
+Held can be larger than the largest Balance while everything is still valid. It never overflows alone: if available and total fit a Balance, held fits an Amount.
+
 ## P: reading the input
 
 | ID | Rule |
@@ -64,15 +96,15 @@ One result of R2: a withdrawal of zero is refused while available is below zero.
 | P2 | Names and types are lowercase and must match exactly. The types are `deposit`, `withdrawal`, `dispute`, `resolve` and `chargeback`. |
 | P3 | ASCII whitespace (such as spaces and tabs) around names and values is removed. Other Unicode spaces are part of the value. |
 | P4 | A blank line is skipped without a report. A line with only whitespace is blank, and so is a row with only one field if that field is blank, such as `" "`. |
-| P5 | A row with fewer fields than the header is a bad row. One exception: a dispute, resolve or chargeback may leave out the amount if that is the last column. |
+| P5 | A row with fewer fields than the header is a bad row. One exception: a claim may leave out the amount if that is the last column. |
 | P6 | Fields after the last header column must be blank. Otherwise it is a bad row. |
-| P7 | The amount of a dispute, resolve or chargeback is ignored, whatever it says. |
+| P7 | The amount of a claim is ignored, whatever it says. |
 | P8 | An ID has only the digits 0 to 9, and must fit: `client` in a `u16`, `tx` in a `u32`. Leading zeros are fine: `007` is 7. |
-| P9 | An amount is digits with at most one dot, and at least one digit. After the fourth decimal place only zeros are allowed. It must fit the type we store it in. |
+| P9 | An amount is digits with at most one dot, and at least one digit. After the fourth decimal place only zeros are allowed. It must fit an Amount. |
 | P10 | A row with text that is not valid UTF-8 is a bad row, whatever column the text is in. |
-| P11 | A line break inside a field stops the run (E3). A line break is `\n` or `\r`, also alone. This is checked before P3 and before every other check on the row. |
+| P11 | A line break inside a field stops the run (E3). A line break is `\n` or `\r`, also alone. One `\r` at the very end of the last field belongs to the line end and is removed first. So a file that uses only `\r` is refused, and so is an open quote in the last row. This is checked before P3 and before every other check on the row. |
 | P12 | Everything else about quotes is left to the CSV library. A quote opens a quoted value only as the very first character of a field, so `"5"` is 5, but in `deposit, "5"` the quotes are part of the value. |
-| P13 | The line number of a row is the line where it starts. The header and blank lines count. A line ends with `\n`, and only `\n` is counted, so `\r\n` counts once. The CSV library also ends a row at a `\r` alone, so two rows can have the same line number. |
+| P13 | A row is one line, and its line number is the number of that line. The header and blank lines count. Only `\n` ends a line, so `\r\n` counts once. The last line does not need a line end. |
 | P14 | A UTF-8 byte order mark at the start of the file is ignored. |
 
 A row is a bad row if it breaks any of P2, P5, P6, P8, P9 or P10. If it has several faults, we report only the first one, in this order:
@@ -96,14 +128,22 @@ The exception in P5 is only for the three exact types. So `Deposit,1,1` is repor
 
 ### Amounts (P9)
 
-| Valid | Read as | | Bad | Why |
-|---|---|---|---|---|
-| `5` | 5.0000 | | empty | no digit |
-| `5.` | 5.0000 | | `.` | no digit |
-| `.5` | 0.5000 | | `-1`, `-0`, `+5` | sign |
-| `007.10` | 7.1000 | | `1e2` | exponent |
-| `1.50000` | 1.5000 | | `1_000`, `1 000` | separator |
-| `0` | 0.0000 | | `1.00005` | a real fifth decimal |
+| Valid | Read as |
+|---|---|
+| `5`, `5.` | 5.0000 |
+| `.5` | 0.5000 |
+| `007.10` | 7.1000 |
+| `1.50000` | 1.5000 |
+| `0` | 0.0000 |
+
+The report says what is wrong. If there are several faults, it is the first one in this order:
+
+| Reason | Bad |
+|---|---|
+| a character that is not allowed | `-1`, `-0`, `+5`, `1e2`, `1_000`, `1 000`, `1.2.3` |
+| no digit | empty, `.` |
+| a real fifth decimal | `1.00005` |
+| too large | `1844674407370955.1616` |
 
 ## E: errors
 
@@ -135,6 +175,46 @@ The exception in P5 is only for the three exact types. So `Deposit,1,1` is repor
 | I8 | Money has exactly four decimals, with `-` in front if it is below zero: `1.5000`, `-80.0000`. `locked` is `true` or `false`. There are no spaces. |
 | I9 | The same input gives the same output. |
 
-## Not decided yet
+## Design
 
-The type we store money in, and so the largest amount in P9 and R12. That belongs to the design step.
+One crate: a library with everything, and a small `main`. Rows go through one at a time:
+
+```mermaid
+flowchart LR
+    file[CSV file] --> csv_io -->|Transaction| engine
+    engine -->|Result with the reason| batch
+    csv_io -->|bad row| batch
+    batch --> out[balances on stdout]
+    batch --> err[reports on stderr]
+```
+
+| Module | Main types | Job |
+|---|---|---|
+| `engine/amount.rs` | `Amount`, `Balance`, `ParseAmountError` | Read, print and calculate money. The only place with money arithmetic. |
+| `engine/transaction.rs` | `Transaction`, `ClaimStep`, `ClientId`, `TxId` | A valid transaction. A deposit and a withdrawal have an amount, a claim has none. |
+| `engine/rejection.rs` | `Rejection` | Why a transaction was refused or ignored. |
+| `engine/account.rs` | `Account` | Available, held and the lock. Total is computed. Checks R2, R9 and R12. |
+| `engine/deposit.rs` | `Deposit`, `DepositState` | The claim steps: one function with one match on state and step. It moves the money and returns the next state, or the reason. |
+| `engine/ledger.rs` | `Engine` | Accounts and used IDs. Runs the checks in the right order. |
+| `csv_io.rs` | `TransactionReader`, `Row`, `BadRow`, `ReadError` | From CSV to transactions, and from accounts to CSV. |
+| `batch.rs` | `BatchError` | One run: read, apply, report, and print the balances at the end. |
+| `main.rs` | | The argument, the file and the exit code. |
+
+- The engine has no I/O, no async, no clock and no logging. The caller adds the line number and writes the message.
+- The engine keeps one record for each used ID: an accepted deposit with its client, amount and state, or only "used".
+- An error from the engine means that no balance and no claim state changed. The ID may still be used, and the client created (R10, R11).
+
+## How we know it works
+
+| What can go wrong | Cheapest tool that catches it | What this tool cannot do |
+|---|---|---|
+| Mixed up kinds of money, a claim with an amount, a forgotten pair of state and step | Types | Check that a value or a result is right |
+| Unchecked arithmetic or an `as` cast in the engine | Two Clippy lints, as errors | See that a check is missing, such as the one for total |
+| A rule is built wrong, or the checks run in the wrong order | Unit tests, named after the rule | Find cases we did not think of |
+| A rule has no test | A test that compares the IDs in this file with the test names | See if the test really checks the rule |
+| Balances go wrong after a long history (I rules) | Property tests with random transactions | Try everything. They only take samples |
+| Odd input makes the program panic, or changes an amount | Property tests with random bytes and amounts | The same |
+| An overflow or a wrong claim step at a rare value | Kani, for the money arithmetic and the claim steps: it checks all values | Check what we did not state. We do not use it for text, maps or long histories, because it does not scale well there |
+| Our tests pass although the code has a bug | Mutation tests with `cargo-mutants` | Try more than small changes. Some reported changes make no real difference, so a person must look |
+| A catch-all arm hides a new state or step | Review. The Clippy lint for this does not look inside pairs | |
+| We read the task wrong | No tool. See D1 to D3 | |
