@@ -15,6 +15,7 @@ How we work in this repo. The rules and the design are in `docs/design.md`, and 
 9. If a check fails, find the cause first and tell me. Don't switch off a lint or change a test only to make it pass.
 10. If I give you a decision that doesn't fit what you found, tell me before you change anything.
 11. Before using a library in a way this repo hasn't yet, check its current documentation. Don't write it from memory.
+12. Change files with the edit tool, not with a script or a shell command, so that I can see every change.
 
 Before saying something is done, run the checks and show me the result: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`. If there are Cargo features, run clippy and the tests with `--all-features` too.
 
@@ -42,7 +43,7 @@ Before saying something is done, run the checks and show me the result: `cargo f
 ## Repo
 
 - Never name the company, and never copy text from the brief into the repo. Write rules in our own words.
-- I create, switch and merge the branches. Commit to the branch that is checked out, also when it is `main`. Never create or switch a branch.
-- I push, and I write everything on GitHub. You may read pull requests and comments there. Answer me in the session, and never post.
+- We work on `main`, without branches or pull requests. I review here in the session, before you commit. Never create or switch a branch. If another branch is checked out, stop and tell me.
+- I push, and I write everything on GitHub. You may read there. Answer me in the session, and never post.
 - Show me the plan before you commit code, like in `/commit-plan`. When I say "commit this", or ask for one commit for each fix, that is my ok.
 - One change per commit, with its tests. Each commit builds and passes the tests alone. Never mix a cleanup with a change of behaviour. Say why, in the imperative. No attribution lines. The README says how AI was used.
