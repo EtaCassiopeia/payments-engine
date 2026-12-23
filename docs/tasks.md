@@ -15,10 +15,10 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `.github/workflows/ci.yml`, `src/lib.rs`, `src/main.rs`, `src/engine/mod.rs`
 - **Done when:** we broke every lint once and saw it fail, `x + y` in an engine test passes, and the version before the oldest one does not build.
 
-## [ ] 2. Money types
+## [x] 2. Money types
 - **Goal:** read an amount strictly, and print amounts and balances. Add `thiserror`.
 - **Rules:** P9, I8 (money)
-- **Files:** `Cargo.toml`, `src/engine/amount.rs`
+- **Files:** `Cargo.toml`, `Cargo.lock`, `src/engine/mod.rs`, `src/engine/amount.rs`
 - **Done when:** every spelling in the P9 tables gives the value or the reason written there, and both ends of a Balance print correctly.
 
 ## [ ] 3. Deposits and withdrawals

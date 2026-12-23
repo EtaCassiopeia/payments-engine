@@ -132,7 +132,7 @@ The exception in P5 is only for the three exact types. So `Deposit,1,1` is repor
 |---|---|
 | `5`, `5.` | 5.0000 |
 | `.5` | 0.5000 |
-| `007.10` | 7.1000 |
+| `007.10`, also with many more zeros in front | 7.1000 |
 | `1.50000` | 1.5000 |
 | `0` | 0.0000 |
 
@@ -140,7 +140,7 @@ The report says what is wrong. If there are several faults, it is the first one 
 
 | Reason | Bad |
 |---|---|
-| a character that is not allowed | `-1`, `-0`, `+5`, `1e2`, `1_000`, `1 000`, `1.2.3` |
+| an unexpected character, which is named in the report | `-1`, `-0`, `+5`, `1e2`, `1_000`, `1 000`, `1.2.3` (the second dot), `٣` (a digit, but not 0 to 9) |
 | no digit | empty, `.` |
 | a real fifth decimal | `1.00005` |
 | too large | `1844674407370955.1616` |

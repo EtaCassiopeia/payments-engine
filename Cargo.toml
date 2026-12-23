@@ -6,6 +6,7 @@ edition = "2024"
 rust-version = "1.85.0"
 
 [dependencies]
+thiserror = "2"
 
 # Big files should be fast with a plain `cargo run` too.
 [profile.dev]
