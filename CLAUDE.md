@@ -1,0 +1,36 @@
+# CLAUDE.md
+
+How we work in this repo. The design is not decided here yet. When it is, it lives in `docs/design.md` (the rules and the design) and `docs/decisions.md` (the reasons), and this file gets the short version.
+
+## How we work
+
+1. One step at a time. When it is done, stop and tell me what changed and what I should look at.
+2. When there is a choice to make, give me the options, what each one costs, and your recommendation. I decide.
+3. Before a new module, show me its public types and functions.
+4. Write tests first. Every rule has an ID, and its tests are named after it, like `r1_short_description`.
+5. A rule changes in `docs/design.md` first, then in the tests, then in the code.
+6. If something isn't covered by the rules, ask.
+7. If a test, a rule and the code disagree, find out which one is wrong and tell me. Don't change one just to match the others.
+8. If you think I'm wrong, say so.
+9. If a check fails, find the cause first and tell me. Don't switch off a lint or change a test only to make it pass.
+10. If I give you a decision that doesn't fit what you found, tell me before you change anything.
+11. Before using a library in a way this repo hasn't yet, check its current documentation. Don't write it from memory.
+
+Before saying something is done, run the checks and show me the result: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`. If there are Cargo features, run clippy and the tests with `--all-features` too.
+
+## Code
+
+- No `unsafe`. No `unwrap`, `panic!` or unchecked indexing on anything that comes from input. `expect` only for something that can't happen, and the message says why.
+- No floats for money.
+- No `_ =>` when matching our own enums.
+- No trait until there are two implementations.
+- Comments say why, not what. Less code is better.
+- Ask before adding a dependency.
+
+## Repo
+
+- Never name the company, and never copy text from the brief into the repo. Write rules in our own words.
+- I create, switch and merge the branches. Commit to the branch that is checked out, also when it is `main`. Never create or switch a branch.
+- I push, and I write everything on GitHub. You may read pull requests and comments there. Answer me in the session, and never post.
+- Show me the plan before you commit code, like in `/commit-plan`. When I say "commit this", or ask for one commit for each fix, that is my ok.
+- One change per commit, with its tests. Each commit builds and passes the tests alone. Never mix a cleanup with a change of behaviour. Say why, in the imperative. No attribution lines. The README says how AI was used.
