@@ -2,5 +2,25 @@
 name = "payments-engine"
 version = "0.1.0"
 edition = "2024"
+# The full version, because CI installs exactly this one.
+rust-version = "1.85.0"
 
 [dependencies]
+
+# Big files should be fast with a plain `cargo run` too.
+[profile.dev]
+opt-level = 3
+overflow-checks = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# `clippy.toml` allows some of these in tests. The engine adds two more in `src/engine/mod.rs`.
+[lints.clippy]
+float_arithmetic = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+unwrap_used = "deny"
+# Clippy has one lint for `_` that hides exactly one variant, and another for more.
+match_wildcard_for_single_variants = "deny"
+wildcard_enum_match_arm = "deny"
