@@ -4,11 +4,16 @@ In this order. The rules are in [design.md](design.md). Each part (1, 2, 3.1, 3.
 
 Every part is done when its rules have tests, the three checks from `CLAUDE.md` pass, and its own "Done when" is true. A function is added in the part that first uses it, so there is no dead code.
 
-## [ ] 1. Project setup
-- **Goal:** an empty library and a small `main` that build, with the lints switched on.
+## [x] 1. Project setup
+- **Goal:** an empty library and an empty `main` that build, and tools that check our code rules here and in CI.
 - **Rules:** none
-- **Files:** `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/main.rs`, `src/engine/mod.rs`
-- **Done when:** an `as` cast or a plain `+` on numbers in the engine fails Clippy, but not in its tests. We try both once and remove them again.
+- **Lints, all as errors:**
+  - in the engine: no `as`, and no unchecked arithmetic (allowed in tests)
+  - everywhere: no `unsafe`, no float arithmetic, no catch-all match on enums, and outside tests no `unwrap`, `panic!` or unchecked indexing
+- **Also:** `rustfmt` with wide lines, the oldest Rust version that works, and an optimised dev profile that keeps the overflow checks.
+- **CI:** format, Clippy and tests with stable Rust, and a build with exactly the oldest version, which is read from `Cargo.toml`. It uses `--locked` and has only read access.
+- **Files:** `Cargo.toml`, `Cargo.lock`, `clippy.toml`, `rustfmt.toml`, `.github/workflows/ci.yml`, `src/lib.rs`, `src/main.rs`, `src/engine/mod.rs`
+- **Done when:** we broke every lint once and saw it fail, `x + y` in an engine test passes, and the version before the oldest one does not build.
 
 ## [ ] 2. Money types
 - **Goal:** read an amount strictly, and print amounts and balances. Add `thiserror`.
