@@ -1,0 +1,117 @@
+# Tasks
+
+In this order. The rules are in [design.md](design.md). Each part (1, 2, 3.1, 3.2 and so on) is reviewed alone, in at most 20 minutes.
+
+Every part is done when its rules have tests, the three checks from `CLAUDE.md` pass, and its own "Done when" is true. A function is added in the part that first uses it, so there is no dead code.
+
+## [ ] 1. Project setup
+- **Goal:** an empty library and a small `main` that build, with the lints switched on.
+- **Rules:** none
+- **Files:** `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/main.rs`, `src/engine/mod.rs`
+- **Done when:** an `as` cast or a plain `+` on numbers in the engine fails Clippy, but not in its tests. We try both once and remove them again.
+
+## [ ] 2. Money types
+- **Goal:** read an amount strictly, and print amounts and balances. Add `thiserror`.
+- **Rules:** P9, I8 (money)
+- **Files:** `Cargo.toml`, `src/engine/amount.rs`
+- **Done when:** every spelling in the P9 tables gives the value or the reason written there, and both ends of a Balance print correctly.
+
+## [ ] 3. Deposits and withdrawals
+
+### [ ] 3.1 The account
+- **Goal:** put money in and take it out, with checked arithmetic.
+- **Rules:** R1, R2, R12 (deposit), R13 (zero is accepted)
+- **Files:** `src/engine/amount.rs`, `account.rs`, `rejection.rs`
+- **Done when:** a refused change leaves the account as it was, also at the limits.
+
+### [ ] 3.2 The engine
+- **Goal:** apply deposits and withdrawals, and remember the used IDs.
+- **Rules:** R10, R11 (without claims)
+- **Files:** `src/engine/transaction.rs`, `ledger.rs`
+- **Done when:** tests where two checks fail at once show the right order.
+
+## [ ] 4. Claims
+
+### [ ] 4.1 The claim steps
+- **Goal:** the one match on state and step, the money it moves, and the lock.
+- **Rules:** R3, R4, R5, R8, R9 (deposits and withdrawals), R12 (dispute)
+- **Files:** `src/engine/deposit.rs`, `account.rs`, `rejection.rs`, `transaction.rs`
+- **Done when:** all nine pairs have a test, and an ignored step changes nothing.
+
+### [ ] 4.2 Claims in the engine
+- **Goal:** find the deposit, check the client, run the step and store the new state.
+- **Rules:** R6, R7, R9 (claims), R10 and R11 (claims), R13 (chargeback)
+- **Files:** `src/engine/ledger.rs`
+- **Done when:** whole sequences through `Engine` give the right balances, also on a locked account.
+
+## [ ] 5. CSV and the command
+
+### [ ] 5.1 Read rows
+- **Goal:** check the header, and turn each row into a transaction or a bad row. Add `csv`.
+- **Rules:** P1, P2, P3, P5, P6, P7, P8, P10, P12, P14, E3 (header)
+- **Files:** `Cargo.toml`, `src/csv_io.rs`
+- **Done when:** the order of the faults is tested, and the bad IDs and types from the design are refused.
+
+### [ ] 5.2 Lines and hidden rows
+- **Goal:** right line numbers, and stop when a field contains a line break.
+- **Rules:** P4, P11, P13
+- **Files:** `src/csv_io.rs`
+- **Done when:** the line numbers are right with blank lines, with `\r\n` and without a last line end. This confirms what we only read in the source of the library (D15).
+
+### [ ] 5.3 One run
+- **Goal:** read, apply, report, and print the balances at the end.
+- **Rules:** E1, E2, E5, E6, E7, I7, I8 (row format)
+- **Files:** `src/batch.rs`, `src/csv_io.rs`
+- **Done when:** tests with a failing input, output and report stream give the right error. `csv_io.rs` has about 150 lines without tests.
+
+### [ ] 5.4 The command
+- **Goal:** the argument, the file and the exit code, with sample files.
+- **Rules:** E3 (file), E4, I9
+- **Files:** `src/main.rs`, `tests/command.rs`, `tests/samples/`
+- **Done when:** the real program gives the expected output for every sample file.
+
+## [ ] 6. Property tests and the rules test
+
+### [ ] 6.1 Long histories
+- **Goal:** random transactions, with the I rules checked after every one. Add `proptest`, only for tests.
+- **Rules:** I1 to I6, I10
+- **Files:** `Cargo.toml`, `tests/histories.rs`
+- **Done when:** the histories often reach disputes, chargebacks and the limits. We count this once and look at the numbers.
+
+### [ ] 6.2 Odd input and the rules test
+- **Goal:** random bytes and amounts, and a test that finds rules without a test.
+- **Rules:** P9 and I8 with random amounts. The rules test covers all IDs.
+- **Files:** `tests/input.rs`, `tests/rules.rs`
+- **Done when:** the rules test fails if we remove a test or add a rule without one. We try both once.
+
+## [ ] 7. Proofs with Kani
+- **Goal:** prove the money arithmetic and the claim steps for all values.
+- **Rules:** R1 to R5, R8, R12, I1, I6
+- **Files:** `Cargo.toml`, `src/engine/amount.rs`, `account.rs`, `deposit.rs`
+- **Done when:** `cargo kani` succeeds, and a proof fails if we break the check of total on purpose.
+
+## [ ] 8. Mutation tests
+- **Goal:** find bugs that our tests would not notice.
+- **Rules:** all
+- **Files:** the tests, `docs/decisions.md`
+- **Done when:** every missed change is caught by a new test, or we wrote down why it makes no difference.
+
+## [ ] 9. Review
+
+### [ ] 9.1 Try to break it
+- **Goal:** a fresh look at the whole code, with `/hostile-review`.
+- **Rules:** all
+- **Files:** what the findings need
+- **Done when:** every real finding is fixed in its own commit with a test, or you decided to leave it. Each fix is reviewed alone.
+
+### [ ] 9.2 A big file
+- **Goal:** measure time and memory, because D21 has only an estimate.
+- **Rules:** none
+- **Files:** `docs/decisions.md`
+- **Done when:** D21 has measured numbers, and says how we got them.
+
+## [ ] 10. README
+- **Goal:** a reader understands in a few minutes how to run it, what we assumed, how we know it works, and what it does not do.
+- **Rules:** none, but it explains D1 to D3 and the known risks
+- **Files:** `README.md`
+- **Done when:** every command in it was run as written, it covers memory, a server and the use of AI, and it does not name the company.
