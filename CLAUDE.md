@@ -37,7 +37,7 @@ Before saying something is done, run the checks and show me the result: `cargo f
 - Only the one match in `engine/deposit.rs` decides claim steps. It moves the money and returns the next state.
 - Nothing goes to stdout before the whole file is read. No `eprintln!` and no `env::args`, because both can panic.
 - We trim fields and read numbers ourselves, never with the CSV library.
-- `csv_io.rs` stays at about 150 lines without tests. Ask before a rare case makes it much longer.
+- `csv_io.rs` stays at about 200 lines without tests. Ask before a rare case makes it much longer.
 - The only libraries are `csv` and `thiserror`.
 
 ## Repo

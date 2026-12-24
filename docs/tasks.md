@@ -67,7 +67,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Goal:** read, apply, report, and print the balances at the end.
 - **Rules:** E1, E2, E5, E6, E7, I7, I8 (row format)
 - **Files:** `src/batch.rs`, `src/csv_io.rs`
-- **Done when:** tests with a failing input, output and report stream give the right error. `csv_io.rs` has about 150 lines without tests.
+- **Done when:** tests with a failing input, output and report stream give the right error. `csv_io.rs` has about 200 lines without tests.
 
 ### [ ] 5.4 The command
 - **Goal:** the argument, the file and the exit code, with sample files.
