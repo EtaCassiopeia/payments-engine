@@ -1,0 +1,14 @@
+line 3: refused: not enough available funds
+line 4: refused: transaction ID was already used
+line 6: ignored: no accepted deposit has this ID
+line 7: ignored: deposit belongs to another client
+line 8: ignored: deposit is not disputed
+line 9: bad row: unknown type
+line 10: bad row: too few fields
+line 11: bad row: client is not a valid ID
+line 12: bad row: amount: unexpected character '-'
+line 13: bad row: value after the last column
+line 16: ignored: deposit is already disputed
+line 18: ignored: deposit was already charged back
+line 19: refused: account is locked
+line 20: refused: not enough available funds

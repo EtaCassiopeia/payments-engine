@@ -49,7 +49,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `src/engine/mod.rs`, `ledger.rs`, `transaction.rs`, `deposit.rs`, `rejection.rs`
 - **Done when:** whole sequences through `Engine` give the right balances, also on a locked account.
 
-## [ ] 5. CSV and the command
+## [x] 5. CSV and the command
 
 ### [x] 5.1 Read rows
 - **Goal:** check the header, and turn each row into a transaction or a bad row. Add `csv`.
@@ -69,10 +69,10 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `src/batch.rs`, `src/lib.rs`, `docs/design.md`
 - **Done when:** tests with a failing input, output and report stream give the right error.
 
-### [ ] 5.4 The command
+### [x] 5.4 The command
 - **Goal:** the argument, the file and the exit code, with sample files.
 - **Rules:** E3 (file), E4, I9
-- **Files:** `src/main.rs`, `tests/command.rs`, `tests/samples/`
+- **Files:** `src/main.rs`, `tests/command.rs`, `tests/samples/`, `docs/decisions.md`
 - **Done when:** the real program gives the expected output for every sample file.
 
 ## [ ] 6. Property tests and the rules test

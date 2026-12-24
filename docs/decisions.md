@@ -143,3 +143,4 @@ Here the task can be read in another way, and that reading gives a different out
 
 - **After a skipped row, later rows of that client may be decided on a wrong balance.** For example, a withdrawal is refused because the deposit before it was a bad row. The fix is to correct the row in its place and run the whole file again. This is safe, because every run starts from zero.
 - **A file that was cut short can look complete.** `deposit,1,3,50` cut to `deposit,1,3,5` is a valid row. A cut that leaves a bad row is only reported as a bad row. We cannot detect this from the file alone.
+- **Two unusual outputs lose the balances without an error (E5).** If stdout is closed from the start (`>&-`), Rust opens `/dev/null` in its place. If stdout is open only for reading (`1< file`), Rust ignores the error. In both cases the exit code is 0. A closed pipe is found.
