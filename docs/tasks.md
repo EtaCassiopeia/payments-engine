@@ -104,7 +104,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 
 ## [ ] 9. Review
 
-### [ ] 9.1 Try to break it
+### [x] 9.1 Try to break it
 - **Goal:** a fresh look at the whole code, with `/hostile-review`.
 - **Rules:** all
 - **Files:** what the findings need

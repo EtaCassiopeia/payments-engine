@@ -94,7 +94,7 @@ Held can be larger than the largest Balance while everything is still valid. It 
 |---|---|
 | P1 | The first row that is not blank is the header. We need `type`, `client`, `tx` and `amount`, in any order. Other columns are ignored. Blank names at the end of the header are not columns. |
 | P2 | Names and types are lowercase and must match exactly. The types are `deposit`, `withdrawal`, `dispute`, `resolve` and `chargeback`. |
-| P3 | ASCII whitespace (such as spaces and tabs) around names and values is removed. Other Unicode spaces are part of the value. |
+| P3 | Whitespace around names and values is removed. Whitespace means space, tab and form feed. Everything else is part of the value, also a vertical tab or a Unicode space. |
 | P4 | A blank line is skipped without a report. A line with only whitespace is blank, and so is a row with only one field if that field is blank, such as `" "`. P11 is checked first. |
 | P5 | A row with fewer fields than the header is a bad row. One exception: a claim may leave out the amount if that is the last column. |
 | P6 | Fields after the last header column must be blank. Otherwise it is a bad row. |

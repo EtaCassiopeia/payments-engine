@@ -311,6 +311,13 @@ mod tests {
     }
 
     #[test]
+    fn p3_form_feed_is_removed_but_not_a_vertical_tab() {
+        assert_eq!(read_row("deposit,1,2,\x0c5\x0c"), deposit(1, 2, "5"));
+        let reason = ParseAmountError::UnexpectedCharacter('\x0b');
+        assert_eq!(read_row("deposit,1,2,5\x0b"), Err(BadRow::Amount(reason)));
+    }
+
+    #[test]
     fn p3_unicode_space_is_part_of_the_value() {
         assert_eq!(read_row("deposit\u{a0},1,2,5"), Err(BadRow::Type));
         assert_eq!(read_row("deposit,\u{a0}1,2,5"), Err(BadRow::Client));
