@@ -84,7 +84,7 @@ Here the task can be read in another way, and that reading gives a different out
 - **Cost:** a payment can be skipped because of a broken note.
 
 ### D15. We work out the line numbers ourselves (P13)
-- **Why:** the position from the CSV library (`csv` 1.4.0) is wrong for us after blank lines and with Windows line endings. So we tell it that only `\n` ends a row, and add one `\n` after the input. Then every row has an end, and its line is the one before the reader's position. We know this from the source of the library, and tests must confirm it.
+- **Why:** the position from the CSV library (`csv` 1.4.0) is wrong for us after blank lines and with Windows line endings. So we tell it that only `\n` ends a row, and add one `\n` after the input. Then every row has an end, and its line is the one before the reader's position. We know this from the source of the library, and the P13 tests confirm it.
 - **Considered:** using the position as it is. Reporting the number of the row instead of the line. Splitting the lines ourselves, which is more code.
 - **Cost:** we must remove the `\r` of a Windows line ending ourselves.
 

@@ -57,10 +57,10 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/csv_io.rs`, `src/engine/transaction.rs`
 - **Done when:** the order of the faults is tested, and the bad IDs and types from the design are refused.
 
-### [ ] 5.2 Lines and hidden rows
+### [x] 5.2 Lines and hidden rows
 - **Goal:** right line numbers, and stop when a field contains a line break.
 - **Rules:** P4, P11, P13
-- **Files:** `src/csv_io.rs`
+- **Files:** `src/csv_io.rs`, `docs/design.md`, `docs/decisions.md`
 - **Done when:** the line numbers are right with blank lines, with `\r\n` and without a last line end. This confirms what we only read in the source of the library (D15).
 
 ### [ ] 5.3 One run

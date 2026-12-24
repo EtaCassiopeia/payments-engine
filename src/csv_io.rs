@@ -1,7 +1,7 @@
-use std::io::Read;
+use std::io::{Chain, Read};
 use std::str::{FromStr, Utf8Error, from_utf8};
 
-use csv::ByteRecord;
+use csv::{ByteRecord, Terminator};
 use thiserror::Error;
 
 use crate::engine::{ClaimStep, ClientId, ParseAmountError, Transaction, TxId};
@@ -36,12 +36,19 @@ pub enum ReadError {
     MissingColumn(&'static str),
     #[error("column `{0}` appears twice")]
     RepeatedColumn(&'static str),
+    #[error("line break inside a field, at or after line {0}")]
+    LineBreak(u64),
+}
+
+pub struct Row {
+    pub line: u64,
+    pub result: Result<Transaction, BadRow>,
 }
 
 pub struct TransactionReader<R> {
-    csv: csv::Reader<R>,
+    csv: csv::Reader<Chain<R, &'static [u8]>>,
     record: ByteRecord,
-    /// `None` if the file is empty.
+    /// `None` if the file is empty or has only blank lines.
     columns: Option<Columns>,
 }
 
@@ -49,27 +56,61 @@ impl<R: Read> TransactionReader<R> {
     /// Reads and checks the header.
     pub fn new(input: R) -> Result<Self, ReadError> {
         // We check the header and the number of fields ourselves, because our rules are different.
-        let mut csv =
-            csv::ReaderBuilder::new().has_headers(false).flexible(true).from_reader(input);
+        // The `\n` at the end gives the last row a line end too, which `next_row` needs.
+        let mut csv = csv::ReaderBuilder::new()
+            .has_headers(false)
+            .flexible(true)
+            .terminator(Terminator::Any(b'\n'))
+            .from_reader(input.chain(b"\n".as_slice()));
         let mut record = ByteRecord::new();
-        let columns =
-            if csv.read_byte_record(&mut record)? { Some(Columns::find(&record)?) } else { None };
+        let columns = match next_row(&mut csv, &mut record)? {
+            Some(_) => Some(Columns::find(&record)?),
+            None => None,
+        };
         Ok(TransactionReader { csv, record, columns })
     }
 }
 
 impl<R: Read> Iterator for TransactionReader<R> {
-    /// The outer error stops the run, the inner one skips the row.
-    type Item = Result<Result<Transaction, BadRow>, ReadError>;
+    /// This error stops the run. A bad row is not an error here, but a `Row`.
+    type Item = Result<Row, ReadError>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let columns = self.columns.as_ref()?;
-        match self.csv.read_byte_record(&mut self.record) {
-            Ok(true) => Some(Ok(columns.parse(&self.record))),
-            Ok(false) => None,
-            Err(error) => Some(Err(error.into())),
+        let line = next_row(&mut self.csv, &mut self.record).transpose()?;
+        Some(line.map(|line| Row { line, result: columns.parse(&self.record) }))
+    }
+}
+
+/// Reads the next row that is not blank, and returns its line.
+fn next_row<R: Read>(
+    csv: &mut csv::Reader<R>,
+    record: &mut ByteRecord,
+) -> Result<Option<u64>, ReadError> {
+    loop {
+        let start = csv.position().line();
+        if !csv.read_byte_record(record)? {
+            return Ok(None);
+        }
+        // An open quote hides the rows after it, and the library does not report that.
+        if has_line_break(record) {
+            return Err(ReadError::LineBreak(start));
+        }
+        let blank = record.len() == 1 && record.iter().all(|field| field.trim_ascii().is_empty());
+        if !blank {
+            // The reader is behind the `\n` of this row, so it is already on the next line.
+            return Ok(Some(csv.position().line() - 1));
         }
     }
+}
+
+fn has_line_break(record: &ByteRecord) -> bool {
+    record.iter().enumerate().any(|(index, field)| {
+        // One `\r` at the very end of the row belongs to a Windows line end.
+        let is_last = index + 1 == record.len();
+        let field = if is_last { field.strip_suffix(b"\r").unwrap_or(field) } else { field };
+        field.contains(&b'\n') || field.contains(&b'\r')
+    })
 }
 
 /// Where the header puts each column.
@@ -166,15 +207,33 @@ fn parse_id<T: FromStr>(text: &str) -> Option<T> {
 mod tests {
     use super::*;
 
-    type Row = Result<Transaction, BadRow>;
+    type Parsed = Result<Transaction, BadRow>;
 
     /// Reads a whole file, with its header.
-    fn read(file: impl AsRef<[u8]>) -> Vec<Row> {
-        TransactionReader::new(file.as_ref()).unwrap().map(Result::unwrap).collect()
+    fn read(file: impl AsRef<[u8]>) -> Vec<Parsed> {
+        TransactionReader::new(file.as_ref()).unwrap().map(|row| row.unwrap().result).collect()
+    }
+
+    /// The line number of every row in a whole file.
+    fn lines(file: &str) -> Vec<u64> {
+        TransactionReader::new(file.as_bytes()).unwrap().map(|row| row.unwrap().line).collect()
+    }
+
+    /// The message that stops the run, from the header or from a row.
+    fn stop_error(file: impl AsRef<[u8]>) -> Option<String> {
+        let error = match TransactionReader::new(file.as_ref()) {
+            Ok(mut rows) => rows.find_map(Result::err),
+            Err(error) => Some(error),
+        };
+        error.map(|error| error.to_string())
+    }
+
+    fn line_break(line: u64) -> Option<String> {
+        Some(format!("line break inside a field, at or after line {line}"))
     }
 
     /// Reads one row below the usual header.
-    fn read_row(row: impl AsRef<[u8]>) -> Row {
+    fn read_row(row: impl AsRef<[u8]>) -> Parsed {
         let mut rows = read([b"type,client,tx,amount\n", row.as_ref()].concat());
         assert_eq!(rows.len(), 1, "{:?}", String::from_utf8_lossy(row.as_ref()));
         rows.remove(0)
@@ -185,17 +244,17 @@ mod tests {
         TransactionReader::new(file.as_ref()).err().map(|error| error.to_string())
     }
 
-    fn deposit(client: u16, tx: u32, amount: &str) -> Row {
+    fn deposit(client: u16, tx: u32, amount: &str) -> Parsed {
         let amount = amount.parse().unwrap();
         Ok(Transaction::Deposit { client: ClientId(client), tx: TxId(tx), amount })
     }
 
-    fn withdrawal(client: u16, tx: u32, amount: &str) -> Row {
+    fn withdrawal(client: u16, tx: u32, amount: &str) -> Parsed {
         let amount = amount.parse().unwrap();
         Ok(Transaction::Withdrawal { client: ClientId(client), tx: TxId(tx), amount })
     }
 
-    fn claim(client: u16, tx: u32, step: ClaimStep) -> Row {
+    fn claim(client: u16, tx: u32, step: ClaimStep) -> Parsed {
         Ok(Transaction::Claim { client: ClientId(client), tx: TxId(tx), step })
     }
 
@@ -247,6 +306,28 @@ mod tests {
     fn p3_unicode_space_is_part_of_the_value() {
         assert_eq!(read_row("deposit\u{a0},1,2,5"), Err(BadRow::Type));
         assert_eq!(read_row("deposit,\u{a0}1,2,5"), Err(BadRow::Client));
+    }
+
+    #[test]
+    fn p4_blank_lines_are_skipped() {
+        for blank in ["", " \t ", "\" \"", "\"\""] {
+            for end in ["\n", "\r\n"] {
+                let file = format!("type,client,tx,amount{end}{blank}{end}deposit,1,2,5{end}");
+                assert_eq!(read(&file), [deposit(1, 2, "5")], "{file:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn p4_blank_lines_before_the_header_are_skipped() {
+        let file = "\n  \n\r\ntype,client,tx,amount\ndeposit,1,2,5\n";
+        assert_eq!(read(file), [deposit(1, 2, "5")]);
+    }
+
+    #[test]
+    fn p4_row_of_only_commas_is_a_bad_row() {
+        assert_eq!(read_row(","), Err(BadRow::TooFewFields));
+        assert_eq!(read_row(",,,"), Err(BadRow::Type));
     }
 
     #[test]
@@ -320,6 +401,63 @@ mod tests {
     }
 
     #[test]
+    fn p11_line_break_in_a_field_stops() {
+        for column in 0..5 {
+            for value in ["\"a\nb\"", "\"a\rb\"", "a\rb"] {
+                let mut fields = ["deposit", "1", "2", "5", ""];
+                fields[column] = value;
+                let file = format!("type,client,tx,amount\n{}\n", fields.join(","));
+                assert_eq!(stop_error(&file), line_break(2), "{file:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn p11_open_quote_stops() {
+        let header = "type,client,tx,amount\n";
+        let file = format!("{header}deposit,1,1,5\ndeposit,1,2,\"5\ndeposit,1,3,5\n");
+        assert_eq!(stop_error(file), line_break(3));
+        // The empty line comes first, so the message names that one.
+        let file = format!("{header}\ndeposit,1,2,\"5\ndeposit,1,3,5\n");
+        assert_eq!(stop_error(file), line_break(2));
+    }
+
+    #[test]
+    fn p11_open_quote_in_last_row_stops() {
+        assert_eq!(stop_error("type,client,tx,amount\ndeposit,1,2,\"5"), line_break(2));
+    }
+
+    #[test]
+    fn p11_line_break_in_the_header_stops() {
+        assert_eq!(stop_error("\ntype,client,tx,\"amount\n\"\n"), line_break(1));
+    }
+
+    #[test]
+    fn p11_file_with_only_cr_is_refused() {
+        assert_eq!(stop_error("type,client,tx,amount\rdeposit,1,2,5\r"), line_break(1));
+    }
+
+    #[test]
+    fn p11_only_the_last_field_may_end_with_cr() {
+        let file = "type,client,tx,amount\r\ndeposit,1,2,5\r\ndeposit,1,3,5\r,\r\n";
+        assert_eq!(stop_error(file), line_break(3));
+        assert_eq!(stop_error("type,client,tx,amount\ndeposit,1,2,5\r\r\n"), line_break(2));
+    }
+
+    #[test]
+    fn p11_is_checked_before_the_encoding() {
+        let file = b"type,client,tx,amount\ndeposit,1,\xff,\"5\n\"\n";
+        assert_eq!(stop_error(file), line_break(2));
+    }
+
+    #[test]
+    fn p11_is_checked_before_blank_rows() {
+        for row in ["\r\r\n", "\"\n\"\n"] {
+            assert_eq!(stop_error(format!("type,client,tx,amount\n{row}")), line_break(2));
+        }
+    }
+
+    #[test]
     fn p12_quoted_value_is_read() {
         let file = "\"type\",\"client\",\"tx\",\"amount\"\n\"deposit\",\"1\",\"2\",\"5\"\n";
         assert_eq!(read(file), [deposit(1, 2, "5")]);
@@ -329,6 +467,28 @@ mod tests {
     fn p12_quote_after_space_is_part_of_the_value() {
         let reason = ParseAmountError::UnexpectedCharacter('"');
         assert_eq!(read_row("deposit,1,2, \"5\""), Err(BadRow::Amount(reason)));
+    }
+
+    #[test]
+    fn p13_blank_lines_and_header_count() {
+        let file = "\ntype,client,tx,amount\n\n\ndeposit,1,1,5\n  \ndeposit,1,2,5\n";
+        assert_eq!(lines(file), [5, 7]);
+    }
+
+    #[test]
+    fn p13_windows_line_ends_count_once() {
+        let file = "type,client,tx,amount\r\n\r\ndeposit,1,1,5\r\ndeposit,1,2,5\r\n";
+        assert_eq!(lines(file), [3, 4]);
+    }
+
+    #[test]
+    fn p13_last_line_needs_no_line_end() {
+        assert_eq!(lines("type,client,tx,amount\ndeposit,1,1,5\n\ndeposit,1,2,5"), [2, 4]);
+    }
+
+    #[test]
+    fn p13_bad_rows_have_a_line() {
+        assert_eq!(lines("type,client,tx,amount\nx\n\ndeposit,1,1,x\n"), [2, 4]);
     }
 
     #[test]
@@ -364,6 +524,11 @@ mod tests {
     #[test]
     fn e6_empty_file_has_no_rows() {
         assert_eq!(read(""), []);
+    }
+
+    #[test]
+    fn e6_file_with_only_blank_lines_has_no_rows() {
+        assert_eq!(read("\n  \n\r\n"), []);
     }
 
     #[test]
