@@ -39,6 +39,8 @@ Available can go below zero, if a client has spent a deposit before it is disput
 
 Money is a whole number of ten-thousandths, never a float. Every calculation is checked for overflow, and a row that would overflow changes no balance. There is no `unsafe` code.
 
+We don't use `serde`, because with it the CSV library accepts numbers like `0x10` and `+1`, and we have to check the header and every field ourselves anyway ([D23](docs/decisions.md#d23-two-libraries-csv-and-thiserror)).
+
 ## How we know it works
 
 ```sh
@@ -66,7 +68,7 @@ None of this can show that we understood the task correctly. That is why the ass
 
 ## Big files and a server
 
-The file is read as a stream, but we remember every transaction ID, to find repeated ones and to dispute old deposits. On an Apple M4, 10 million rows took 2 seconds and 0.84 GB, and 100 million rows took 24 seconds and 6.7 GB. [D21](docs/decisions.md) says how we measured, and what we would change for bigger files.
+The file is read as a stream, but we remember every transaction ID, to find repeated ones and to dispute old deposits. On an Apple M4, with `--release`, 10 million rows took 2 seconds and 0.84 GB, and 100 million rows took 24 seconds and 6.7 GB. [D21](docs/decisions.md) says how we measured, and what we would change for bigger files.
 
 There is no server. The engine could be used in one, because it has no input or output of its own. All streams would have to share the accounts and the check of the IDs. The IDs would have to go to disk, because they grow for as long as the server runs. We would also need rules for the order between streams, for a stream that breaks, and for a restart.
 
