@@ -130,21 +130,7 @@ Here the task can be read in another way, and that reading gives a different out
   | 100 million | 2.95 GB | 24 s | 6.7 GB |
 
 - **Why the peak is so high:** the finished map for 100 million rows needs only 3.4 GB (calculated, 25 bytes for each place in the table). But a full map moves to a new table of twice the size, and on macOS the older tables still count. With a map that had its full size from the start, the peak for 10 million rows was 0.42 GB. We don't do that, because we don't know the number of rows before we read them. Other systems may give the memory back earlier. We did not measure that.
-- **How we measured:** `/usr/bin/time -l` shows the time ("real") and the memory ("peak memory footprint"). This command writes the file with 10 million rows. For the refused rows, the amount of the withdrawals was `9999999` instead of `1.5`.
-
-  ```sh
-  awk -v rows=10000000 'BEGIN {
-    print "type,client,tx,amount"
-    for (n = 1; n <= rows; n++) {
-      type = "deposit"; tx = n; amount = n % 1000 ".25"
-      if (n % 10 == 7) { type = "withdrawal"; amount = "1.5" }
-      if (n % 100 == 50) { type = "dispute"; tx = n - 1; amount = "" }
-      if (n % 100 == 51) { type = "resolve"; tx = n - 2; amount = "" }
-      print type "," tx * 7919 % 65536 "," tx "," amount
-    }
-  }' > big.csv
-  ```
-
+- **How we measured:** see [the end of this file](#how-we-measured-the-big-files).
 - **For much bigger files:** first, a map only for deposits and a set of bits for the other used IDs. After that, deposits on disk. Both change only the inside of `Engine`. There is no storage trait until there is a second storage.
 
 ### D22. Two money types on whole numbers (R12, P9)
@@ -168,3 +154,20 @@ Here the task can be read in another way, and that reading gives a different out
 - **A file that was cut short can look complete.** `deposit,1,3,50` cut to `deposit,1,3,5` is a valid row. A cut that leaves a bad row is only reported as a bad row. We cannot detect this from the file alone.
 - **Two unusual outputs lose the balances or the reports without an error (E5, E7).** If stdout or stderr is closed from the start (`>&-` or `2>&-`), Rust opens `/dev/null` in its place. If it is open only for reading (`1< file` or `2< file`), Rust ignores the error. In all these cases the exit code is 0. A closed pipe is found.
 - **Text after a closing quote is joined to the value (P12).** The CSV library reads `"5"0` as 50, without a report. This can change an amount, but also a client or a transaction ID: `"3"4` is client 34. A correct CSV file never has text there.
+
+## How we measured the big files
+
+For the numbers in D21, `/usr/bin/time -l` shows the time ("real") and the memory ("peak memory footprint"). This command writes the file with 10 million rows. For the refused rows, the amount of the withdrawals was `9999999` instead of `1.5`.
+
+```sh
+awk -v rows=10000000 'BEGIN {
+  print "type,client,tx,amount"
+  for (n = 1; n <= rows; n++) {
+    type = "deposit"; tx = n; amount = n % 1000 ".25"
+    if (n % 10 == 7) { type = "withdrawal"; amount = "1.5" }
+    if (n % 100 == 50) { type = "dispute"; tx = n - 1; amount = "" }
+    if (n % 100 == 51) { type = "resolve"; tx = n - 2; amount = "" }
+    print type "," tx * 7919 % 65536 "," tx "," amount
+  }
+}' > big.csv
+```
