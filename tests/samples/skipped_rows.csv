@@ -19,3 +19,8 @@ chargeback,3,8
 deposit,3,10,1
 withdrawal,4,11,1
 deposit,1,12,2.5
+deposit,1,x,5
+deposit,1,13,
+deposit,1,14,1.00005
+deposit,1,15,1844674407370955.1616
+deposit,1,16,922337203685477.5807

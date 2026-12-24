@@ -152,6 +152,13 @@ mod tests {
         assert_eq!(error, None);
     }
 
+    /// Not in the samples, because a file with invalid bytes is hard to read and edit.
+    #[test]
+    fn e1_invalid_utf8_is_reported() {
+        let (_, reports, _) = run_file(b"type,client,tx,amount\ndeposit,1,1,\xff\n".as_slice());
+        assert_eq!(reports, "line 2: bad row: text is not valid UTF-8\n");
+    }
+
     #[test]
     fn e1_valid_file_has_no_reports() {
         let (_, reports, error) = run_file("type,client,tx,amount\ndeposit,1,1,5\n".as_bytes());

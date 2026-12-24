@@ -12,3 +12,8 @@ line 16: ignored: deposit is already disputed
 line 18: ignored: deposit was already charged back
 line 19: refused: account is locked
 line 20: refused: not enough available funds
+line 22: bad row: tx is not a valid ID
+line 23: bad row: amount: no digits
+line 24: bad row: amount: more than four decimals
+line 25: bad row: amount: too large
+line 26: refused: a balance would be out of range
