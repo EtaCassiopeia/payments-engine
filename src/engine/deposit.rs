@@ -150,3 +150,103 @@ mod tests {
         assert_eq!(balances(&account), before);
     }
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::super::account::proofs::{any_account, fits_balance, numbers};
+    use super::*;
+    use {ClaimStep::*, DepositState::*};
+
+    /// An account that holds the money of a disputed deposit (I2).
+    fn any_account_with_dispute() -> (Account, Amount) {
+        let (account, amount) = (any_account(), kani::any::<Amount>());
+        kani::assume(i128::from(account.held()) >= i128::from(amount));
+        (account, amount)
+    }
+
+    #[kani::proof]
+    fn r3_dispute() {
+        let (mut account, amount) = (any_account(), kani::any::<Amount>());
+        let (available, held, locked) = numbers(&account);
+        let (less, more) = (available - i128::from(amount), held + i128::from(amount));
+
+        let result = apply_step(Normal, Dispute, amount, &mut account);
+        if fits_balance(less) && u64::try_from(more).is_ok() {
+            assert_eq!(result, Ok(Disputed));
+            assert_eq!(numbers(&account), (less, more, locked));
+        } else {
+            assert_eq!(result, Err(Rejection::Overflow));
+            assert_eq!(numbers(&account), (available, held, locked));
+        }
+        kani::cover!(result.is_ok() && locked);
+        kani::cover!(result.is_ok() && less < 0);
+        kani::cover!(result.is_err());
+    }
+
+    #[kani::proof]
+    fn r4_resolve() {
+        let (mut account, amount) = any_account_with_dispute();
+        let (available, held, locked) = numbers(&account);
+        let units = i128::from(amount);
+
+        assert_eq!(apply_step(Disputed, Resolve, amount, &mut account), Ok(Normal));
+        assert_eq!(numbers(&account), (available + units, held - units, locked));
+        kani::cover!(locked && units > 0);
+    }
+
+    #[kani::proof]
+    fn r5_chargeback() {
+        let (mut account, amount) = any_account_with_dispute();
+        let (available, held, locked) = numbers(&account);
+        let units = i128::from(amount);
+        kani::cover!(locked);
+        kani::cover!(!locked);
+
+        assert_eq!(apply_step(Disputed, Chargeback, amount, &mut account), Ok(ChargedBack));
+        assert_eq!(numbers(&account), (available, held - units, true));
+    }
+
+    #[kani::proof]
+    fn r8_wrong_step_changes_nothing() {
+        for (state, step, reason) in [
+            (Normal, Resolve, Rejection::NotDisputed),
+            (Normal, Chargeback, Rejection::NotDisputed),
+            (Disputed, Dispute, Rejection::AlreadyDisputed),
+            (ChargedBack, Dispute, Rejection::ChargedBack),
+            (ChargedBack, Resolve, Rejection::ChargedBack),
+            (ChargedBack, Chargeback, Rejection::ChargedBack),
+        ] {
+            let mut account = any_account();
+            let before = numbers(&account);
+            assert_eq!(apply_step(state, step, kani::any(), &mut account), Err(reason));
+            assert_eq!(numbers(&account), before);
+        }
+    }
+
+    /// R4 and R5 start from any account that holds the money. This one starts with the dispute,
+    /// and lets any other step of the account happen before the dispute is closed.
+    #[kani::proof]
+    fn i6_open_dispute_can_always_be_closed() {
+        let (mut account, other) = any_account_with_dispute();
+        let amount = kani::any();
+        kani::assume(apply_step(Normal, Dispute, amount, &mut account).is_ok());
+
+        let kind = kani::any::<u8>();
+        let between = match kind {
+            0 => account.deposit(kani::any()).is_ok(),
+            1 => account.withdraw(kani::any()).is_ok(),
+            2 => apply_step(Normal, Dispute, kani::any(), &mut account).is_ok(),
+            3 => apply_step(Disputed, Resolve, other, &mut account).is_ok(),
+            4 => apply_step(Disputed, Chargeback, other, &mut account).is_ok(),
+            _ => false,
+        };
+        let step = if kani::any() { Resolve } else { Chargeback };
+        assert!(apply_step(Disputed, step, amount, &mut account).is_ok());
+        numbers(&account);
+        kani::cover!(between && kind == 0);
+        kani::cover!(between && kind == 1);
+        kani::cover!(between && kind == 2);
+        kani::cover!(between && kind == 3);
+        kani::cover!(between && kind == 4);
+    }
+}

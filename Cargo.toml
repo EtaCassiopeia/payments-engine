@@ -20,6 +20,8 @@ overflow-checks = true
 
 [lints.rust]
 unsafe_code = "forbid"
+# `cargo kani` sets this for the proofs in the engine.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 # `clippy.toml` allows some of these in tests. The engine adds two more in `src/engine/mod.rs`.
 [lints.clippy]

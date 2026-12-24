@@ -89,10 +89,10 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `tests/input.rs`, `tests/rules.rs`
 - **Done when:** the rules test fails if we remove a test or add a rule without one. We try both once.
 
-## [ ] 7. Proofs with Kani
+## [x] 7. Proofs with Kani
 - **Goal:** prove the money arithmetic and the claim steps for all values.
 - **Rules:** R1 to R5, R8, R12, I1, I6
-- **Files:** `Cargo.toml`, `src/engine/amount.rs`, `account.rs`, `deposit.rs`
+- **Files:** `Cargo.toml`, `src/engine/amount.rs`, `account.rs`, `deposit.rs`, `.github/workflows/ci.yml`
 - **Done when:** `cargo kani` succeeds, and a proof fails if we break the check of total on purpose.
 
 ## [ ] 8. Mutation tests

@@ -214,3 +214,68 @@ mod tests {
         assert_eq!(account, account_with("5", "0"));
     }
 }
+
+#[cfg(kani)]
+pub(super) mod proofs {
+    use super::*;
+
+    /// Any account that `update` lets through.
+    pub(in crate::engine) fn any_account() -> Account {
+        let account = Account { available: kani::any(), held: kani::any(), locked: kani::any() };
+        kani::assume(account.available.checked_add(account.held).is_some());
+        account
+    }
+
+    /// Available, held and the lock. Also checks I1, and that the `expect` in `total` holds.
+    pub(in crate::engine) fn numbers(account: &Account) -> (i128, i128, bool) {
+        let (available, held) = (account.available().into(), account.held().into());
+        assert_eq!(i128::from(account.total()), available + held);
+        (available, held, account.is_locked())
+    }
+
+    pub(in crate::engine) fn fits_balance(units: i128) -> bool {
+        i64::try_from(units).is_ok()
+    }
+
+    #[kani::proof]
+    fn r1_deposit() {
+        let (mut account, amount) = (any_account(), kani::any::<Amount>());
+        let (available, held, locked) = numbers(&account);
+        let new = available + i128::from(amount);
+
+        let result = account.deposit(amount);
+        if locked {
+            assert_eq!(result, Err(Rejection::AccountLocked));
+        } else if fits_balance(new) && fits_balance(new + held) {
+            assert_eq!(result, Ok(()));
+        } else {
+            assert_eq!(result, Err(Rejection::Overflow));
+        }
+        let after = if result.is_ok() { new } else { available };
+        assert_eq!(numbers(&account), (after, held, locked));
+        kani::cover!(result.is_ok());
+        kani::cover!(result == Err(Rejection::AccountLocked));
+        kani::cover!(result == Err(Rejection::Overflow) && fits_balance(new), "only total");
+    }
+
+    #[kani::proof]
+    fn r2_withdrawal() {
+        let (mut account, amount) = (any_account(), kani::any::<Amount>());
+        let (available, held, locked) = numbers(&account);
+        let new = available - i128::from(amount);
+
+        let result = account.withdraw(amount);
+        if locked {
+            assert_eq!(result, Err(Rejection::AccountLocked));
+        } else if new >= 0 {
+            assert_eq!(result, Ok(()));
+        } else {
+            assert_eq!(result, Err(Rejection::InsufficientFunds));
+        }
+        let after = if result.is_ok() { new } else { available };
+        assert_eq!(numbers(&account), (after, held, locked));
+        kani::cover!(result.is_ok());
+        kani::cover!(result == Err(Rejection::AccountLocked));
+        kani::cover!(result == Err(Rejection::InsufficientFunds));
+    }
+}

@@ -196,3 +196,60 @@ mod tests {
         assert_eq!(Balance(i64::MAX).to_string(), "922337203685477.5807");
     }
 }
+
+/// Run with `cargo kani`. A proof checks every possible value. It calculates in `i128`, where
+/// nothing can overflow. `cover!` shows that a case is possible at all.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    impl kani::Arbitrary for Amount {
+        fn any() -> Self {
+            Amount(kani::any())
+        }
+    }
+
+    impl kani::Arbitrary for Balance {
+        fn any() -> Self {
+            Balance(kani::any())
+        }
+    }
+
+    impl From<Amount> for i128 {
+        fn from(amount: Amount) -> i128 {
+            amount.0.into()
+        }
+    }
+
+    impl From<Balance> for i128 {
+        fn from(balance: Balance) -> i128 {
+            balance.0.into()
+        }
+    }
+
+    #[kani::proof]
+    fn r2_covers_compares_exactly() {
+        let (balance, amount): (Balance, Amount) = (kani::any(), kani::any());
+        assert_eq!(balance.covers(amount), i128::from(balance) >= i128::from(amount));
+        kani::cover!(balance.covers(amount));
+        kani::cover!(!balance.covers(amount));
+    }
+
+    #[kani::proof]
+    fn r12_arithmetic_is_exact() {
+        let (balance, held, amount): (Balance, Amount, Amount) =
+            (kani::any(), kani::any(), kani::any());
+        let units = i128::from(amount);
+        let exact_balance = |units: i128| i64::try_from(units).ok().map(Balance);
+        let exact_amount = |units: i128| u64::try_from(units).ok().map(Amount);
+
+        assert_eq!(balance.checked_add(amount), exact_balance(i128::from(balance) + units));
+        assert_eq!(balance.checked_sub(amount), exact_balance(i128::from(balance) - units));
+        assert_eq!(held.checked_add(amount), exact_amount(i128::from(held) + units));
+        assert_eq!(held.checked_sub(amount), exact_amount(i128::from(held) - units));
+        kani::cover!(balance.checked_add(amount).is_none());
+        kani::cover!(balance.checked_sub(amount).is_none());
+        kani::cover!(held.checked_add(amount).is_none());
+        kani::cover!(held.checked_sub(amount).is_none());
+    }
+}
