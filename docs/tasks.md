@@ -95,11 +95,12 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `Cargo.toml`, `src/engine/amount.rs`, `account.rs`, `deposit.rs`, `.github/workflows/ci.yml`
 - **Done when:** `cargo kani` succeeds, and a proof fails if we break the check of total on purpose.
 
-## [ ] 8. Mutation tests
+## [x] 8. Mutation tests
 - **Goal:** find bugs that our tests would not notice.
 - **Rules:** all
-- **Files:** the tests, `docs/decisions.md`
+- **Files:** `.cargo/mutants.toml`, `.gitignore`, `src/batch.rs`, `tests/samples/`
 - **Done when:** every missed change is caught by a new test, or we wrote down why it makes no difference.
+- **Result:** of 91 changes, 83 are caught, 8 do not compile and none is missed. The tool does not change texts, so we changed each of the 30 messages by hand. Six were in no test, and now they are.
 
 ## [ ] 9. Review
 
