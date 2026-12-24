@@ -51,10 +51,10 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 
 ## [ ] 5. CSV and the command
 
-### [ ] 5.1 Read rows
+### [x] 5.1 Read rows
 - **Goal:** check the header, and turn each row into a transaction or a bad row. Add `csv`.
-- **Rules:** P1, P2, P3, P5, P6, P7, P8, P10, P12, P14, E3 (header)
-- **Files:** `Cargo.toml`, `src/csv_io.rs`
+- **Rules:** P1, P2, P3, P5, P6, P7, P8, P10, P12, P14, E3 (header), E6 (no rows)
+- **Files:** `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/csv_io.rs`, `src/engine/transaction.rs`
 - **Done when:** the order of the faults is tested, and the bad IDs and types from the design are refused.
 
 ### [ ] 5.2 Lines and hidden rows
