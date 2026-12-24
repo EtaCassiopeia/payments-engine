@@ -77,6 +77,9 @@ fn e4_two_arguments_print_usage() {
 #[cfg(unix)]
 fn closed_stream() -> std::process::Stdio {
     let (ours, _closed) = std::os::unix::net::UnixStream::pair().expect("a pair of sockets");
+    // Closing the other end is not enough: on macOS, a program that another test starts at the
+    // same moment can keep it open.
+    ours.shutdown(std::net::Shutdown::Write).expect("the stream is open");
     std::os::fd::OwnedFd::from(ours).into()
 }
 
