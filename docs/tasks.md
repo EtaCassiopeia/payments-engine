@@ -116,7 +116,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `docs/decisions.md`
 - **Done when:** D21 has measured numbers, and says how we got them.
 
-## [ ] 10. README
+## [x] 10. README
 - **Goal:** a reader understands in a few minutes how to run it, what we assumed, how we know it works, and what it does not do.
 - **Rules:** none, but it explains D1 to D3 and the known risks
 - **Files:** `README.md`
