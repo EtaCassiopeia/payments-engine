@@ -149,13 +149,13 @@ The report says what is wrong. If there are several faults, it is the first one 
 
 | ID | Rule |
 |---|---|
-| E1 | Refused, ignored and bad rows are reported on stderr with the line number and the reason. The run goes on, and they do not change the exit code. The only exception is E7. |
+| E1 | Refused, ignored and bad rows are reported on stderr with the line number and the reason, such as `line 7: refused: account is locked`. The run goes on, and they do not change the exit code. The only exception is E7. |
 | E2 | The balances are written to stdout only after the whole file was read. |
 | E3 | These stop the run with a message on stderr, nothing on stdout, and exit code 1: the file cannot be opened or read to the end, a needed column is missing or appears twice, the header is not valid UTF-8, or a field contains a line break (P11). |
 | E4 | The program takes exactly one argument. Otherwise it prints the usage on stderr, nothing on stdout, and exits with 1. |
 | E5 | If stdout cannot be written, we report it on stderr and exit with 1. Part of the output may already be written. |
 | E6 | An empty file, or one with only blank lines, is not an error. The output is only the header, and the exit code is 0. |
-| E7 | If a report about a row cannot be written to stderr, the run goes on and the balances are printed, but the exit code is 1. |
+| E7 | If a report about a row cannot be written to stderr, the run goes on and the balances are printed, but the exit code is 1. If the input or the output fails too, only that error is reported. |
 
 ## I: always true
 
@@ -196,7 +196,7 @@ flowchart LR
 | `engine/account.rs` | `Account` | Available, held and the lock. Total is computed. Checks R2, R9 and R12. |
 | `engine/deposit.rs` | `Deposit`, `DepositState` | The claim steps: one function with one match on state and step. It moves the money and returns the next state, or the reason. |
 | `engine/ledger.rs` | `Engine` | Accounts and used IDs. Runs the checks in the right order. |
-| `csv_io.rs` | `TransactionReader`, `Row`, `BadRow`, `ReadError` | From CSV to transactions, and from accounts to CSV. |
+| `csv_io.rs` | `TransactionReader`, `Row`, `BadRow`, `ReadError` | From CSV to transactions. |
 | `batch.rs` | `BatchError` | One run: read, apply, report, and print the balances at the end. |
 | `main.rs` | | The argument, the file and the exit code. |
 

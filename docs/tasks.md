@@ -63,11 +63,11 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `src/csv_io.rs`, `docs/design.md`, `docs/decisions.md`
 - **Done when:** the line numbers are right with blank lines, with `\r\n` and without a last line end. This confirms what we only read in the source of the library (D15).
 
-### [ ] 5.3 One run
+### [x] 5.3 One run
 - **Goal:** read, apply, report, and print the balances at the end.
 - **Rules:** E1, E2, E5, E6, E7, I7, I8 (row format)
-- **Files:** `src/batch.rs`, `src/csv_io.rs`
-- **Done when:** tests with a failing input, output and report stream give the right error. `csv_io.rs` has about 200 lines without tests.
+- **Files:** `src/batch.rs`, `src/lib.rs`, `docs/design.md`
+- **Done when:** tests with a failing input, output and report stream give the right error.
 
 ### [ ] 5.4 The command
 - **Goal:** the argument, the file and the exit code, with sample files.
