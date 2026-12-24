@@ -13,7 +13,9 @@ pub enum ClaimStep {
     Chargeback,
 }
 
+/// In a claim, `tx` is the ID of the deposit that the claim is about.
 pub enum Transaction {
     Deposit { client: ClientId, tx: TxId, amount: Amount },
     Withdrawal { client: ClientId, tx: TxId, amount: Amount },
+    Claim { client: ClientId, tx: TxId, step: ClaimStep },
 }

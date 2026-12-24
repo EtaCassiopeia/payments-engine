@@ -4,7 +4,6 @@
 
 mod account;
 mod amount;
-#[cfg_attr(not(test), expect(dead_code, reason = "the engine uses it from task 4.2 on"))]
 mod deposit;
 mod ledger;
 mod rejection;

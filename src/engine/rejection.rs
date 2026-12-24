@@ -11,6 +11,10 @@ pub enum Rejection {
     InsufficientFunds,
     #[error("a balance would be out of range")]
     Overflow,
+    #[error("no accepted deposit has this ID")]
+    NotADeposit,
+    #[error("deposit belongs to another client")]
+    OtherClient,
     #[error("deposit is already disputed")]
     AlreadyDisputed,
     #[error("deposit is not disputed")]

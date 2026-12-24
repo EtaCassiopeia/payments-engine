@@ -35,7 +35,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `src/engine/mod.rs`, `transaction.rs`, `ledger.rs`, `rejection.rs`
 - **Done when:** tests where two checks fail at once show the right order.
 
-## [ ] 4. Claims
+## [x] 4. Claims
 
 ### [x] 4.1 The claim steps
 - **Goal:** the one match on state and step, the money it moves, and the lock.
@@ -43,7 +43,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `src/engine/mod.rs`, `deposit.rs`, `account.rs`, `amount.rs`, `rejection.rs`, `transaction.rs`
 - **Done when:** all nine pairs have a test, and an ignored step changes nothing. Until 4.2 uses the steps, `mod.rs` expects the warning about unused functions.
 
-### [ ] 4.2 Claims in the engine
+### [x] 4.2 Claims in the engine
 - **Goal:** find the deposit, check the client, run the step and store the new state.
 - **Rules:** R6, R7, R9 (claims), R10 and R11 (claims), R13 (chargeback)
 - **Files:** `src/engine/mod.rs`, `ledger.rs`, `transaction.rs`, `deposit.rs`, `rejection.rs`

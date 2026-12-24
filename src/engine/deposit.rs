@@ -1,6 +1,13 @@
-use super::{Account, Amount, ClaimStep, Rejection};
+use super::{Account, Amount, ClaimStep, ClientId, Rejection};
 
-#[derive(Debug, PartialEq)]
+/// What we must remember about an accepted deposit, so that it can be disputed.
+pub(super) struct Deposit {
+    pub(super) client: ClientId,
+    pub(super) amount: Amount,
+    pub(super) state: DepositState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[must_use = "store the new state, because the money has already moved"]
 pub(super) enum DepositState {
     Normal,
