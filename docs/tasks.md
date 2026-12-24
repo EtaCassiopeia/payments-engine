@@ -110,7 +110,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** what the findings need
 - **Done when:** every real finding is fixed in its own commit with a test, or you decided to leave it. Each fix is reviewed alone.
 
-### [ ] 9.2 A big file
+### [x] 9.2 A big file
 - **Goal:** measure time and memory, because D21 has only an estimate.
 - **Rules:** none
 - **Files:** `docs/decisions.md`

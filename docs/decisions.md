@@ -121,7 +121,30 @@ Here the task can be read in another way, and that reading gives a different out
 ### D21. One map with one record for each used ID
 - **Why:** one lookup answers if the ID is used, if it is a deposit, and in which state. Two structures could disagree.
 - **Considered:** reading the file twice and keeping only disputed deposits. That needs the least memory, but does not work for a pipe or a stream.
-- **Cost:** about 3.4 GB for 100 million IDs. This is an estimate, not a measurement.
+- **Cost:** memory grows with the number of used IDs. Measured on an Apple M4 with 24 GB and macOS, with `--release`, three runs for each file:
+
+  | Rows | File | Time | Memory at the peak |
+  |---|---|---|---|
+  | 10 million | 285 MB | 2.0 s | 0.84 GB |
+  | 10 million, 1 million of them refused | 289 MB | 3.8 s | 0.84 GB |
+  | 100 million | 2.95 GB | 24 s | 6.7 GB |
+
+- **Why the peak is so high:** the finished map for 100 million rows needs only 3.4 GB (calculated, 25 bytes for each place in the table). But a full map moves to a new table of twice the size, and on macOS the older tables still count. With a map that had its full size from the start, the peak for 10 million rows was 0.42 GB. We don't do that, because we don't know the number of rows before we read them. Other systems may give the memory back earlier. We did not measure that.
+- **How we measured:** `/usr/bin/time -l` shows the time ("real") and the memory ("peak memory footprint"). This command writes the file with 10 million rows. For the refused rows, the amount of the withdrawals was `9999999` instead of `1.5`.
+
+  ```sh
+  awk -v rows=10000000 'BEGIN {
+    print "type,client,tx,amount"
+    for (n = 1; n <= rows; n++) {
+      type = "deposit"; tx = n; amount = n % 1000 ".25"
+      if (n % 10 == 7) { type = "withdrawal"; amount = "1.5" }
+      if (n % 100 == 50) { type = "dispute"; tx = n - 1; amount = "" }
+      if (n % 100 == 51) { type = "resolve"; tx = n - 2; amount = "" }
+      print type "," tx * 7919 % 65536 "," tx "," amount
+    }
+  }' > big.csv
+  ```
+
 - **For much bigger files:** first, a map only for deposits and a set of bits for the other used IDs. After that, deposits on disk. Both change only the inside of `Engine`. There is no storage trait until there is a second storage.
 
 ### D22. Two money types on whole numbers (R12, P9)
