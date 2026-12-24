@@ -145,7 +145,7 @@ The file command must give exactly the same output after every part. A new rule 
 - **Files:** `docs/tla/SharedLedger.tla`, `SharedLedger.cfg`, `check.sh`, `docs/design.md`
 - **Done when:** the model passes, also the check that a waiting row holds no ID part. Each broken variant fails when we switch it on: the ID part before the account, the ID released before the deposit is stored, the state read and stored in two lock periods, check and insert of the ID apart, balances with one account after the other, and two rows with opposite lock order.
 
-### [ ] 11.4 Checks as functions
+### [x] 11.4 Checks as functions
 - **Goal:** move the checks of `Engine` into functions on one ID map and one account, so that a second ledger can call them.
 - **Rules:** R6 to R12, unchanged
 - **Files:** `src/engine/ledger.rs`

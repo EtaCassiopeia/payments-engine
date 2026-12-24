@@ -1,17 +1,21 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
-use super::deposit::{Deposit, DepositState, apply_step};
-use super::{Account, ClaimStep, ClientId, Rejection, Transaction, TxId};
+use super::deposit::{Deposit, DepositState};
+use super::{Account, Amount, ClientId, Rejection, Transaction, TxId};
 
 #[derive(Default)]
 pub struct Engine {
     accounts: BTreeMap<ClientId, Account>,
-    used_ids: HashMap<TxId, Record>,
+    records: Records,
 }
 
+/// One record for each used ID.
+#[derive(Default)]
+pub(super) struct Records(HashMap<TxId, Record>);
+
 /// What we know about a used ID.
-enum Record {
+pub(super) enum Record {
     Deposit(Deposit),
     /// A withdrawal, or a deposit that was refused.
     OnlyUsed,
@@ -21,18 +25,25 @@ impl Engine {
     /// An error means that no balance and no claim state changed. A deposit or withdrawal still
     /// uses its ID and creates its client, unless the ID was already used.
     pub fn apply(&mut self, transaction: Transaction) -> Result<(), Rejection> {
+        // The ID comes before the client: if it is wrong, the client can be wrong too.
         match transaction {
             Transaction::Deposit { client, tx, amount } => {
-                let (record, account) = self.register(client, tx)?;
-                account.deposit(amount)?;
-                *record = Record::Deposit(Deposit { client, amount, state: DepositState::Normal });
-                Ok(())
+                let record = self.records.use_id(tx)?;
+                let account = self.accounts.entry(client).or_default();
+                record.deposit(account, client, amount)
             }
             Transaction::Withdrawal { client, tx, amount } => {
-                let (_, account) = self.register(client, tx)?;
-                account.withdraw(amount)
+                self.records.use_id(tx)?;
+                self.accounts.entry(client).or_default().withdraw(amount)
             }
-            Transaction::Claim { client, tx, step } => self.claim(client, tx, step),
+            Transaction::Claim { client, tx, step } => {
+                let deposit = self.records.deposit_of(client, tx)?;
+                let account = self
+                    .accounts
+                    .get_mut(&client)
+                    .expect("the account is created before its deposit is stored");
+                deposit.claim(step, account)
+            }
         }
     }
 
@@ -40,32 +51,43 @@ impl Engine {
     pub fn accounts(&self) -> impl Iterator<Item = (ClientId, &Account)> {
         self.accounts.iter().map(|(client, account)| (*client, account))
     }
+}
 
-    /// Uses the ID and finds or creates the client. The ID comes first: if it is wrong, the client
-    /// can be wrong too.
-    fn register(
+impl Records {
+    /// The ID stays used, also if the row is refused afterwards (R10).
+    pub(super) fn use_id(&mut self, tx: TxId) -> Result<&mut Record, Rejection> {
+        let Entry::Vacant(entry) = self.0.entry(tx) else {
+            return Err(Rejection::RepeatedId);
+        };
+        Ok(entry.insert(Record::OnlyUsed))
+    }
+
+    /// The deposit that a claim of this client is about (R6, R7).
+    pub(super) fn deposit_of(
         &mut self,
         client: ClientId,
         tx: TxId,
-    ) -> Result<(&mut Record, &mut Account), Rejection> {
-        let Entry::Vacant(entry) = self.used_ids.entry(tx) else {
-            return Err(Rejection::RepeatedId);
-        };
-        Ok((entry.insert(Record::OnlyUsed), self.accounts.entry(client).or_default()))
-    }
-
-    fn claim(&mut self, client: ClientId, tx: TxId, step: ClaimStep) -> Result<(), Rejection> {
-        let Some(Record::Deposit(deposit)) = self.used_ids.get_mut(&tx) else {
+    ) -> Result<&mut Deposit, Rejection> {
+        let Some(Record::Deposit(deposit)) = self.0.get_mut(&tx) else {
             return Err(Rejection::NotADeposit);
         };
         if deposit.client != client {
             return Err(Rejection::OtherClient);
         }
-        let account = self
-            .accounts
-            .get_mut(&client)
-            .expect("`register` creates the account before a deposit is stored");
-        deposit.state = apply_step(deposit.state, step, deposit.amount, account)?;
+        Ok(deposit)
+    }
+}
+
+impl Record {
+    /// Adds the money. Only an accepted deposit is stored, so only that can be disputed (R6).
+    pub(super) fn deposit(
+        &mut self,
+        account: &mut Account,
+        client: ClientId,
+        amount: Amount,
+    ) -> Result<(), Rejection> {
+        account.deposit(amount)?;
+        *self = Record::Deposit(Deposit { client, amount, state: DepositState::Normal });
         Ok(())
     }
 }

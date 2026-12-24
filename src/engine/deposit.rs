@@ -15,6 +15,18 @@ pub(super) enum DepositState {
     ChargedBack,
 }
 
+impl Deposit {
+    /// Moves the money and stores the new state. An error means that nothing changed.
+    pub(super) fn claim(
+        &mut self,
+        step: ClaimStep,
+        account: &mut Account,
+    ) -> Result<(), Rejection> {
+        self.state = apply_step(self.state, step, self.amount, account)?;
+        Ok(())
+    }
+}
+
 /// Moves the money and returns the next state. An error means that nothing changed.
 ///
 /// Every pair is written out, so that the compiler asks about each one when we add a state.
