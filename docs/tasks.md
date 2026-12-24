@@ -85,7 +85,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 
 ### [ ] 6.2 Odd input and the rules test
 - **Goal:** random bytes and amounts, and a test that finds rules without a test.
-- **Rules:** P9 and I8 with random amounts. The rules test covers all IDs.
+- **Rules:** P9 and I8 with random amounts, and P11 with random files. The rules test covers all IDs.
 - **Files:** `tests/input.rs`, `tests/rules.rs`
 - **Done when:** the rules test fails if we remove a test or add a rule without one. We try both once.
 
