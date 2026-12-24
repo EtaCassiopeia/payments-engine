@@ -32,6 +32,8 @@ pub fn run(
             reported = reported.and(written);
         }
     }
+    // A caller may pass a buffered writer, and an error in its last part would be lost.
+    reported = reported.and(reports.flush());
     write_balances(&engine, output).map_err(BatchError::Output)?;
     reported.map_err(BatchError::Reports)
 }
@@ -214,6 +216,15 @@ mod tests {
     fn e7_lost_report_still_prints_balances() {
         let mut output = TestWriter::default();
         let reports = TestWriter { failing_writes: usize::MAX, ..Default::default() };
+        let error = message(run(TWO_SKIPPED.as_bytes(), &mut output, reports));
+        assert_eq!(output.text(), TWO_SKIPPED_BALANCES);
+        assert_eq!(error.as_deref(), Some("some skipped rows were not reported: no space"));
+    }
+
+    #[test]
+    fn e7_failed_flush_is_an_error() {
+        let mut output = TestWriter::default();
+        let reports = TestWriter { flush_fails: true, ..Default::default() };
         let error = message(run(TWO_SKIPPED.as_bytes(), &mut output, reports));
         assert_eq!(output.text(), TWO_SKIPPED_BALANCES);
         assert_eq!(error.as_deref(), Some("some skipped rows were not reported: no space"));

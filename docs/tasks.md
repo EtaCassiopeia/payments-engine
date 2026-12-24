@@ -102,7 +102,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Done when:** every missed change is caught by a new test, or we wrote down why it makes no difference.
 - **Result:** of 91 changes, 83 are caught, 8 do not compile and none is missed. The tool does not change texts, so we changed each of the 30 messages by hand. Six were in no test, and now they are.
 
-## [ ] 9. Review
+## [x] 9. Review
 
 ### [x] 9.1 Try to break it
 - **Goal:** a fresh look at the whole code, with `/hostile-review`.
