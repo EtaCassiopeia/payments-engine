@@ -1,4 +1,4 @@
-use std::io::{Chain, Read};
+use std::io::{Chain, Cursor, Read};
 use std::str::{FromStr, Utf8Error, from_utf8};
 
 use csv::{ByteRecord, Terminator};
@@ -45,8 +45,11 @@ pub struct Row {
     pub result: Result<Transaction, BadRow>,
 }
 
+/// The first bytes, the rest of the input, and one more line end. `new` says why.
+type WholeInput<R> = Chain<Chain<Cursor<Vec<u8>>, R>, &'static [u8]>;
+
 pub struct TransactionReader<R> {
-    csv: csv::Reader<Chain<R, &'static [u8]>>,
+    csv: csv::Reader<WholeInput<R>>,
     record: ByteRecord,
     /// `None` if the file is empty or has only blank lines.
     columns: Option<Columns>,
@@ -54,14 +57,19 @@ pub struct TransactionReader<R> {
 
 impl<R: Read> TransactionReader<R> {
     /// Reads and checks the header.
-    pub fn new(input: R) -> Result<Self, ReadError> {
+    pub fn new(mut input: R) -> Result<Self, ReadError> {
+        // A pipe can return only a few bytes at first. If that is exactly the byte order mark, the
+        // library takes the rest for an empty file, without an error. So its first read gets one
+        // byte more than the mark.
+        let mut start = Vec::new();
+        input.by_ref().take(4).read_to_end(&mut start).map_err(csv::Error::from)?;
         // We check the header and the number of fields ourselves, because our rules are different.
         // The `\n` at the end gives the last row a line end too, which `next_row` needs.
         let mut csv = csv::ReaderBuilder::new()
             .has_headers(false)
             .flexible(true)
             .terminator(Terminator::Any(b'\n'))
-            .from_reader(input.chain(b"\n".as_slice()));
+            .from_reader(Cursor::new(start).chain(input).chain(b"\n".as_slice()));
         let mut record = ByteRecord::new();
         let columns = match next_row(&mut csv, &mut record)? {
             Some(_) => Some(Columns::find(&record)?),
@@ -495,6 +503,38 @@ mod tests {
     fn p14_byte_order_mark_is_ignored() {
         let file = "\u{feff}type,client,tx,amount\ndeposit,1,2,5\n";
         assert_eq!(read(file), [deposit(1, 2, "5")]);
+    }
+
+    /// Returns only a few bytes for each read, like a slow pipe.
+    struct SmallReads<'a> {
+        file: &'a [u8],
+        size: usize,
+    }
+
+    impl Read for SmallReads<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let size = self.size.min(buffer.len());
+            self.file.read(&mut buffer[..size])
+        }
+    }
+
+    #[test]
+    fn p14_byte_order_mark_is_ignored_in_small_reads() {
+        let file = "\u{feff}type,client,tx,amount\ndeposit,1,2,5\n";
+        for size in 1..=8 {
+            let input = SmallReads { file: file.as_bytes(), size };
+            let rows = TransactionReader::new(input).map_err(|error| error.to_string());
+            let rows: Vec<_> = rows.unwrap().map(|row| row.unwrap()).collect();
+            assert_eq!(rows.len(), 1, "{size} bytes for each read");
+            assert_eq!((rows[0].line, &rows[0].result), (2, &deposit(1, 2, "5")));
+        }
+    }
+
+    #[test]
+    fn p14_only_one_byte_order_mark_is_ignored() {
+        let error = header_error("\u{feff}\u{feff}type,client,tx,amount\n");
+        assert_eq!(error.as_deref(), Some("column `type` is missing"));
+        assert_eq!(read("\u{feff}"), []);
     }
 
     #[test]
