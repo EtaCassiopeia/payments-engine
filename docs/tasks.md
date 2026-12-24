@@ -21,7 +21,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `Cargo.toml`, `Cargo.lock`, `src/engine/mod.rs`, `src/engine/amount.rs`
 - **Done when:** every spelling in the P9 tables gives the value or the reason written there, and both ends of a Balance print correctly.
 
-## [ ] 3. Deposits and withdrawals
+## [x] 3. Deposits and withdrawals
 
 ### [x] 3.1 The account
 - **Goal:** put money in and take it out, with checked arithmetic.
@@ -29,10 +29,10 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `src/engine/mod.rs`, `amount.rs`, `account.rs`, `rejection.rs`
 - **Done when:** a refused change leaves the account as it was, also at the limits. Until 3.2 uses the account, `mod.rs` expects the warning about unused functions.
 
-### [ ] 3.2 The engine
+### [x] 3.2 The engine
 - **Goal:** apply deposits and withdrawals, and remember the used IDs.
 - **Rules:** R10, R11 (without claims)
-- **Files:** `src/engine/mod.rs`, `transaction.rs`, `ledger.rs`
+- **Files:** `src/engine/mod.rs`, `transaction.rs`, `ledger.rs`, `rejection.rs`
 - **Done when:** tests where two checks fail at once show the right order.
 
 ## [ ] 4. Claims
