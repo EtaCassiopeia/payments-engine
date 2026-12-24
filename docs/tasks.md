@@ -23,16 +23,16 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 
 ## [ ] 3. Deposits and withdrawals
 
-### [ ] 3.1 The account
+### [x] 3.1 The account
 - **Goal:** put money in and take it out, with checked arithmetic.
 - **Rules:** R1, R2, R12 (deposit), R13 (zero is accepted)
-- **Files:** `src/engine/amount.rs`, `account.rs`, `rejection.rs`
-- **Done when:** a refused change leaves the account as it was, also at the limits.
+- **Files:** `src/engine/mod.rs`, `amount.rs`, `account.rs`, `rejection.rs`
+- **Done when:** a refused change leaves the account as it was, also at the limits. Until 3.2 uses the account, `mod.rs` expects the warning about unused functions.
 
 ### [ ] 3.2 The engine
 - **Goal:** apply deposits and withdrawals, and remember the used IDs.
 - **Rules:** R10, R11 (without claims)
-- **Files:** `src/engine/transaction.rs`, `ledger.rs`
+- **Files:** `src/engine/mod.rs`, `transaction.rs`, `ledger.rs`
 - **Done when:** tests where two checks fail at once show the right order.
 
 ## [ ] 4. Claims

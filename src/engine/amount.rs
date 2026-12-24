@@ -8,12 +8,27 @@ const DECIMALS: usize = 4;
 const ONE: u64 = 10_000;
 
 /// Money that is never negative, in ten-thousandths.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Amount(u64);
 
 /// Money that can be negative, in ten-thousandths.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Balance(i64);
+
+impl Balance {
+    /// A negative balance covers nothing, not even zero.
+    pub(super) fn covers(self, amount: Amount) -> bool {
+        u64::try_from(self.0).is_ok_and(|balance| balance >= amount.0)
+    }
+
+    pub(super) fn checked_add(self, amount: Amount) -> Option<Balance> {
+        self.0.checked_add_unsigned(amount.0).map(Balance)
+    }
+
+    pub(super) fn checked_sub(self, amount: Amount) -> Option<Balance> {
+        self.0.checked_sub_unsigned(amount.0).map(Balance)
+    }
+}
 
 #[derive(Debug, Error, PartialEq)]
 pub enum ParseAmountError {

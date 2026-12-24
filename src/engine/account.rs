@@ -1,0 +1,174 @@
+use super::{Amount, Balance, Rejection};
+
+/// The money of one client. An error from a change means that nothing changed.
+#[derive(Debug, Default, PartialEq)]
+pub struct Account {
+    available: Balance,
+    held: Amount,
+}
+
+impl Account {
+    pub fn available(&self) -> Balance {
+        self.available
+    }
+
+    pub fn held(&self) -> Amount {
+        self.held
+    }
+
+    pub fn total(&self) -> Balance {
+        self.available.checked_add(self.held).expect("`update` checks that total fits")
+    }
+
+    pub(super) fn deposit(&mut self, amount: Amount) -> Result<(), Rejection> {
+        self.update(self.available.checked_add(amount), Some(self.held))
+    }
+
+    pub(super) fn withdraw(&mut self, amount: Amount) -> Result<(), Rejection> {
+        if !self.available.covers(amount) {
+            return Err(Rejection::InsufficientFunds);
+        }
+        self.update(self.available.checked_sub(amount), Some(self.held))
+    }
+
+    /// The only place that changes the money. `None` means that a new value does not fit.
+    fn update(
+        &mut self,
+        available: Option<Balance>,
+        held: Option<Amount>,
+    ) -> Result<(), Rejection> {
+        let (Some(available), Some(held)) = (available, held) else {
+            return Err(Rejection::Overflow);
+        };
+        // Total is not stored, but if it does not fit, a later resolve could not give back the
+        // held money.
+        if available.checked_add(held).is_none() {
+            return Err(Rejection::Overflow);
+        }
+        self.available = available;
+        self.held = held;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rejection::*;
+    use super::*;
+
+    const MAX_BALANCE: &str = "922337203685477.5807";
+    const MAX_AMOUNT: &str = "1844674407370955.1615";
+
+    fn amount(text: &str) -> Amount {
+        text.parse().unwrap()
+    }
+
+    fn balance(text: &str) -> Balance {
+        match text.strip_prefix('-') {
+            Some(positive) => Balance::default().checked_sub(amount(positive)).unwrap(),
+            None => Balance::default().checked_add(amount(text)).unwrap(),
+        }
+    }
+
+    fn account_with(available: &str, held: &str) -> Account {
+        Account { available: balance(available), held: amount(held) }
+    }
+
+    #[test]
+    fn r1_deposit_adds_to_available_and_total() {
+        let mut account = Account::default();
+        assert_eq!(account.deposit(amount("5")), Ok(()));
+        assert_eq!(account, account_with("5", "0"));
+        assert_eq!(account.total(), balance("5"));
+
+        let mut in_debt = account_with("-80", "100");
+        assert_eq!(in_debt.deposit(amount("50")), Ok(()));
+        assert_eq!(in_debt, account_with("-30", "100"));
+        assert_eq!(in_debt.total(), balance("70"));
+    }
+
+    #[test]
+    fn r2_withdrawal_takes_from_available_and_total() {
+        let mut account = account_with("100", "10");
+        assert_eq!(account.withdraw(amount("30")), Ok(()));
+        assert_eq!(account, account_with("70", "10"));
+        assert_eq!(account.total(), balance("80"));
+    }
+
+    #[test]
+    fn r2_withdrawal_of_everything_is_accepted() {
+        let mut account = account_with("100", "0");
+        assert_eq!(account.withdraw(amount("100")), Ok(()));
+        assert_eq!(account, account_with("0", "0"));
+    }
+
+    #[test]
+    fn r2_withdrawal_above_available_is_refused() {
+        let mut account = account_with("20", "0");
+        assert_eq!(account.withdraw(amount("20.0001")), Err(InsufficientFunds));
+        assert_eq!(account, account_with("20", "0"));
+    }
+
+    #[test]
+    fn r2_held_money_cannot_be_withdrawn() {
+        let mut account = account_with("20", "100");
+        assert_eq!(account.withdraw(amount("50")), Err(InsufficientFunds));
+        assert_eq!(account, account_with("20", "100"));
+    }
+
+    #[test]
+    fn r2_withdrawal_while_available_is_negative_is_refused() {
+        for withdrawal in ["10", "0"] {
+            let mut account = account_with("-80", "100");
+            assert_eq!(account.withdraw(amount(withdrawal)), Err(InsufficientFunds));
+            assert_eq!(account, account_with("-80", "100"));
+        }
+    }
+
+    #[test]
+    fn r2_huge_withdrawal_is_low_funds_not_overflow() {
+        for available in ["5", "-5"] {
+            let mut account = account_with(available, "10");
+            assert_eq!(account.withdraw(amount(MAX_AMOUNT)), Err(InsufficientFunds));
+            assert_eq!(account, account_with(available, "10"));
+        }
+    }
+
+    #[test]
+    fn r12_deposit_is_refused_when_only_total_overflows() {
+        let mut account = account_with("0", MAX_BALANCE);
+        assert_eq!(account.deposit(amount("0.0001")), Err(Overflow));
+    }
+
+    #[test]
+    fn r12_deposit_above_balance_limit_is_refused() {
+        let mut account = Account::default();
+        assert_eq!(account.deposit(amount("922337203685477.5808")), Err(Overflow));
+        assert_eq!(account.deposit(amount(MAX_AMOUNT)), Err(Overflow));
+        assert_eq!(account.deposit(amount(MAX_BALANCE)), Ok(()));
+        assert_eq!(account, account_with(MAX_BALANCE, "0"));
+    }
+
+    #[test]
+    fn r12_held_can_be_larger_than_a_balance() {
+        let twice_max_balance = "1844674407370955.1614";
+        let account = account_with(&format!("-{MAX_BALANCE}"), twice_max_balance);
+        assert_eq!(account.total(), balance(MAX_BALANCE));
+    }
+
+    #[test]
+    fn r12_overflow_changes_nothing() {
+        for (available, held) in [("0", MAX_BALANCE), (MAX_BALANCE, "0"), ("-1", MAX_BALANCE)] {
+            let mut account = account_with(available, held);
+            assert_eq!(account.deposit(amount("2")), Err(Overflow));
+            assert_eq!(account, account_with(available, held));
+        }
+    }
+
+    #[test]
+    fn r13_zero_deposit_is_accepted() {
+        let mut account = account_with("5", "0");
+        assert_eq!(account.deposit(amount("0")), Ok(()));
+        assert_eq!(account, account_with("5", "0"));
+    }
+}
