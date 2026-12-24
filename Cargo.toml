@@ -9,6 +9,10 @@ rust-version = "1.85.0"
 csv = "1"
 thiserror = "2"
 
+[dev-dependencies]
+# The other features are for tests that crash or hang, and need 18 more packages.
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 # Big files should be fast with a plain `cargo run` too.
 [profile.dev]
 opt-level = 3

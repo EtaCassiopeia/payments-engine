@@ -77,10 +77,10 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 
 ## [ ] 6. Property tests and the rules test
 
-### [ ] 6.1 Long histories
+### [x] 6.1 Long histories
 - **Goal:** random transactions, with the I rules checked after every one. Add `proptest`, only for tests.
 - **Rules:** I1 to I6, I10
-- **Files:** `Cargo.toml`, `tests/histories.rs`
+- **Files:** `Cargo.toml`, `Cargo.lock`, `tests/histories.rs`
 - **Done when:** the histories often reach disputes, chargebacks and the limits. We count this once and look at the numbers.
 
 ### [ ] 6.2 Odd input and the rules test
