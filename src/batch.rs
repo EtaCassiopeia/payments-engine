@@ -2,8 +2,8 @@ use std::io::{self, BufWriter, Read, Write};
 
 use thiserror::Error;
 
-use crate::csv_io::{BadRow, ReadError, Row, TransactionReader};
 use crate::engine::{ClientId, Engine, Rejection, Transaction};
+use crate::reader::{BadRow, ReadError, Row, TransactionReader};
 
 #[derive(Debug, Error)]
 pub enum BatchError {

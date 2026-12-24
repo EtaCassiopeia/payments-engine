@@ -1,8 +1,8 @@
 //! Random amounts and random files.
 
 use payments_engine::batch::{self, BatchError};
-use payments_engine::csv_io::TransactionReader;
 use payments_engine::engine::{Amount, ParseAmountError};
+use payments_engine::reader::TransactionReader;
 use proptest::prelude::*;
 use proptest::sample::select;
 

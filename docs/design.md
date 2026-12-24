@@ -181,9 +181,9 @@ One crate: a library with everything, and a small `main`. Rows go through one at
 
 ```mermaid
 flowchart LR
-    file[CSV file] --> csv_io -->|Transaction| engine
+    file[CSV file] --> reader -->|Transaction| engine
     engine -->|Result with the reason| batch
-    csv_io -->|bad row| batch
+    reader -->|bad row| batch
     batch --> out[balances on stdout]
     batch --> err[reports on stderr]
 ```
@@ -196,7 +196,7 @@ flowchart LR
 | `engine/account.rs` | `Account` | Available, held and the lock. Total is computed. Checks R2, R9 and R12. |
 | `engine/deposit.rs` | `Deposit`, `DepositState` | The claim steps: one function with one match on state and step. It moves the money and returns the next state, or the reason. |
 | `engine/ledger.rs` | `Engine` | Accounts and used IDs. Runs the checks in the right order. |
-| `csv_io.rs` | `TransactionReader`, `Row`, `BadRow`, `ReadError` | From CSV to transactions. |
+| `reader.rs` | `TransactionReader`, `Row`, `BadRow`, `ReadError` | From CSV to transactions. |
 | `batch.rs` | `BatchError` | One run: read, apply, report, and print the balances at the end. |
 | `main.rs` | | The argument, the file and the exit code. |
 

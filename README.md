@@ -35,7 +35,7 @@ Available can go below zero, if a client has spent a deposit before it is disput
 ## How it is built
 
 - `src/engine/` has the money rules, without any input or output.
-- `src/csv_io.rs` reads the rows, `src/batch.rs` does one run, and `src/main.rs` is the command.
+- `src/reader.rs` reads the rows, `src/batch.rs` does one run, and `src/main.rs` is the command.
 
 Money is a whole number of ten-thousandths, never a float. Every calculation is checked for overflow, and a row that would overflow changes no balance. There is no `unsafe` code.
 

@@ -54,13 +54,13 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 ### [x] 5.1 Read rows
 - **Goal:** check the header, and turn each row into a transaction or a bad row. Add `csv`.
 - **Rules:** P1, P2, P3, P5, P6, P7, P8, P10, P12, P14, E3 (header), E6 (no rows)
-- **Files:** `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/csv_io.rs`, `src/engine/transaction.rs`
+- **Files:** `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/reader.rs`, `src/engine/transaction.rs`
 - **Done when:** the order of the faults is tested, and the bad IDs and types from the design are refused.
 
 ### [x] 5.2 Lines and hidden rows
 - **Goal:** right line numbers, and stop when a field contains a line break.
 - **Rules:** P4, P11, P13
-- **Files:** `src/csv_io.rs`, `docs/design.md`, `docs/decisions.md`
+- **Files:** `src/reader.rs`, `docs/design.md`, `docs/decisions.md`
 - **Done when:** the line numbers are right with blank lines, with `\r\n` and without a last line end. This confirms what we only read in the source of the library (D15).
 
 ### [x] 5.3 One run
