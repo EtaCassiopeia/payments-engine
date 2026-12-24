@@ -116,7 +116,7 @@ Here the task can be read in another way, and that reading gives a different out
 - **Why:** the money rules can be read and tested without CSV, and the input rules without money. The same engine can be used in a server later.
 - **Considered:** one straight program, which is shorter but mixes the rules. Workers split by client, which use more cores but need queues, and still one shared check of the IDs. Several crates, but modules are enough here.
 - **Cost:** a few more files, and one engine uses one core.
-- **For a server:** if many streams carry payments for the same clients, they must share the accounts. That can be one engine for all, or the clients split over several engines, with one shared check of the IDs (R10). This structure allows both, but a server needs new rules for a stream that breaks, for a restart, and for the size of a row. We decide them when we design a server.
+- **For a server:** if many streams carry payments for the same clients, they must share the accounts. That can be one engine for all, or the clients split over several engines, with one shared check of the IDs (R10). This structure allows both, but a server needs new rules for a stream that breaks, for a restart, and for the size of a row. The bonus server decides them in D25 to D30.
 
 ### D21. One map with one record for each used ID
 - **Why:** one lookup answers if the ID is used, if it is a deposit, and in which state. Two structures could disagree.
@@ -142,11 +142,73 @@ Here the task can be read in another way, and that reading gives a different out
 - **Why:** `csv` handles quotes and commas, and `thiserror` keeps the error types short.
 - **Considered:** `serde` to match the columns. With it, `csv` reads `0x10` and `+1` as valid numbers, and a missing column can look like an empty amount. We must check the header and read every field ourselves anyway.
 - **Cost:** a little code to find the columns.
+- **For the server:** it needs more, but only behind a feature. See D30.
 
 ### D24. One match for all claim steps (R8)
 - **Why:** the money moves and the next state is chosen in the same place, so they cannot get out of step. There is no catch-all arm, so the compiler asks about every pair when we add a state.
 - **Considered:** a separate type for each state. The state and the step both come from data while the program runs, so we would need a match anyway.
 - **Cost:** some of the nine arms look alike. The engine must still store the returned state.
+
+## Server
+
+A bonus. The rules are in the "Server" section of [design.md](design.md).
+
+### D25. One node, in memory, rows in arrival order
+- **Why:** it is the smallest server that shows the real problem: many connections that change the same accounts at the same time.
+- **Considered:** a fixed order between connections, for example with a number from the client on every row. That needs a longer protocol, and rows must wait for the ones before them. Storage on disk, which needs rules for a restart.
+- **Cost:**
+  - The same input gives the same output only inside one connection (I9). If a deposit comes on one connection and the withdrawal that needs it on another, the withdrawal is accepted or refused, depending on which arrives first.
+  - A restart loses everything.
+  - The used IDs grow for as long as the server runs (D21).
+  - An answer can be lost when a connection breaks. A deposit or withdrawal can be sent again safely, because its ID is used (R10), but that answer does not say if the first one was accepted. A claim has no ID of its own: a dispute that is sent again after a resolve disputes again (R4).
+  - Anyone who can connect can send rows. There is no login and no encryption.
+
+### D26. One lock for each client, and the used IDs in 64 parts
+- **Why:** two rows wait for each other only if they have the same client, or IDs in the same part. A client ID is a `u16`, so the accounts fit a fixed array. Then no shared structure changes when a client is created, and the order of the output is the order of the array. The account is locked first, so a row that waits for a busy client holds nothing.
+- **Considered:**
+  - One lock around `Engine`. This is the simplest and leaves the engine as it is, but only one core applies rows. We measure against it, and take it if it is just as fast.
+  - One task that owns the engine, with a queue. The same, with a queue between every row and the engine.
+  - The ID part first, then the account. Then the waiting rows of one busy client hold most ID parts, and every other client waits behind them.
+  - A read-write lock. Every row writes, so it helps only two balances reports at once.
+  - A lock for each used ID, or a concurrent map. That needs another library.
+- **Cost:**
+  - A second ledger next to `Engine`, although both call the same checks.
+  - The order of the locks must be kept, and the compiler does not check it. See D27.
+  - The slots need about 2 MB, also for a server without clients (calculated, not measured).
+  - `balances` takes 65,536 locks, and the rows wait during that time.
+  - The lock of the standard library is not fair. A balances report can wait for a busy account while it holds the accounts below it.
+  - 64 parts is a guess until we measure.
+
+### D27. A model for the lock design, and loom for the code
+- **Why:** a mistake in the lock order shows only in a rare interleaving, and a normal test almost never meets it. The model tries every interleaving of the design, and loom tries every interleaving of the real code for a few threads. `Engine` says what the right result is.
+- **Considered:** review alone. Tests with many threads and many runs, which find such a bug only by luck and cannot repeat it.
+- **Cost:** the model is a second description, and can differ from the code. So we break the model and the code in the same ways, and both must fail. The model needs Java and is run by hand. loom is one more library for tests, and its tests need their own build and a ledger with only two slots.
+
+### D28. A connection is read like a file, one line at a time
+- **Why:** the P rules stay the same, so a client can send a file as it is.
+  - Each connection has its own header, because a file has one, and its columns may be in any order (P1).
+  - An accepted row is answered with `ok`, without a line number: the answers come in the order of the rows. A skipped row has the line number as today, so a client can look only for those.
+  - Answers are collected. One write for every row costs more than the row itself.
+  - `balances` ends with an empty line, because the client must know where the answer ends, and no line of the output is empty.
+  - A line has at most 1024 bytes. An open quote is otherwise read into memory without a limit (D12), and on a socket anyone can send one. A valid row is much shorter.
+  - A last line without a line end is not applied. A connection that breaks can cut an amount short, which a file on disk rarely does.
+  - A stop error closes only its connection. The other clients did nothing wrong.
+- **Considered:** a fixed header. A line number in every answer. Skipping a line that is too long instead of closing, but after an open quote we cannot know where the next row starts.
+- **Cost:** a client that sends many rows without reading the answers blocks itself, until the timeout closes it. Rows before a stop error stay applied, so the client must read the answers to know how far it got. A file without a last line end gets an error for its last row.
+
+### D29. Limits for a connection and for the stop
+- **Why:**
+  - 1000 connections: each one needs memory and a file handle. A full server does not accept, so new clients wait and are not refused.
+  - 30 seconds: without a timeout, a silent client keeps one of the 1000 places forever. The same holds for a client that does not take its answers. The time counts until a complete line, so one byte now and then does not keep a place.
+  - Ctrl-C lets every connection finish what it has read, so no client gets half an answer. The limit of 5 seconds is there because one stuck client must not keep the server alive.
+  - A panic stops the whole server. A panic under a lock can leave a balance half changed, and a wrong balance is worse than a server that is down (as in D8).
+- **Considered:** refusing a connection when the server is full, which a client must then handle. Closing only the connection that panicked, which keeps a balance that may be wrong.
+- **Cost:** a client that needs more than 30 seconds for one line is closed. Any panic stops the server, also one that held no lock. The numbers 1000, 30 and 5 are fixed and not measured.
+
+### D30. `tokio` and `tower`, only behind a feature, and a second program
+- **Why:** the file command must stay exactly the same. It is the default program, and without the feature `server` the build has the same two libraries as before. `tokio` gives many connections on a few threads, the timeouts and the stop signal. We use its `macros` feature for `select!`, which is easier to read than the same code by hand. `tower` limits the number of connections. It keeps the limit apart from the connection code, and its `ready` is just what the server needs before it accepts. More layers can be added later.
+- **Considered:** threads of the standard library. That needs no new library, and the reader blocks anyway, but timeouts and the stop are harder, and 1000 connections are 1000 threads. A semaphore of `tokio` for the limit. For the limit alone that would be enough, with less code and one library less.
+- **Cost:** many more packages in `Cargo.lock`. `tokio` needs exactly our oldest Rust version, so a later `tokio` can force us to raise it. Every check runs twice, with and without the feature.
 
 ## Known risks
 

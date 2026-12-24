@@ -204,6 +204,85 @@ flowchart LR
 - The engine keeps one record for each used ID: an accepted deposit with its client, amount and state, or only "used".
 - An error from the engine means that no balance and no claim state changed. The ID may still be used, and the client created (R10, R11).
 
+## Server
+
+A bonus, built in task 11. The file command above does not change. The rules of this section get their IDs (S for the server, L for the locks) in the step that adds their tests, so there are none yet. The reasons are in D25 to D30.
+
+A second program, `payments-server <address>`, listens on TCP. All connections share one ledger in memory. A connection is a stream of lines like a file, and the P rules hold for it, with the exceptions below.
+
+### Lines and answers
+
+| The client sends | The server answers |
+|---|---|
+| its header: the first line that is not blank and not `balances` (P1) | nothing |
+| a blank line (P4) | nothing |
+| a row that is accepted | `ok` |
+| a row that is refused, ignored or bad | the text of E1, with the line number of this connection: `line 7: refused: account is locked` |
+| `balances`, at any time, also before the header | the output as in I7 and I8, then one empty line |
+
+- Answers come in the order of the rows.
+- The server collects answers. It sends them when no other complete line is waiting in what it has already read, and before it closes. Half a line does not count. So a client that sends many rows at once must read while it sends.
+- `balances` shows every account as it was at one single moment.
+- Line numbers count every line of the connection, also the header, blank lines and `balances` (P13).
+
+### What closes a connection
+
+The server sends `error:` with the reason, and closes this connection only. Rows that were applied before stay applied.
+
+| Cause | Message |
+|---|---|
+| a fault in the header, or a line break inside a field (E3, P11) | `error:` and the text of E3 |
+| a line of more than 1024 bytes, not counting its line end | `error: line 9 is longer than 1024 bytes` |
+| the input ends in a line without a line end | `error: line 9 has no line end` |
+| no complete line for 30 seconds, also if single bytes arrive | `error: no complete line for 30 seconds` |
+| the client does not take its answers for 30 seconds | none, because it could not be sent |
+
+The line without a line end is not applied. This is stricter than P13: a connection that breaks can cut an amount short, and then `5` looks like a whole amount although `50` was sent.
+
+### The server as a whole
+
+- At most 1000 connections at a time. While it is full, the server does not accept. New connections wait in the queue of the system.
+- Ctrl-C stops it. It accepts no more, and every connection applies the complete lines it has already read, sends the answers and closes. Connections that are still open after 5 seconds are cut. The exit code is 0.
+- If any connection panics, the server stops with exit code 1. A panic under a lock can leave a balance half changed, so such a lock is never entered again.
+- Nothing is stored. A restart starts from zero.
+- Rows of different connections are applied in the order in which they arrive. So I9 holds for one connection, but not for several at once.
+
+### The shared ledger
+
+`SharedEngine` gives the same results as `Engine`, but through `&self`, for many threads. The checks are functions in `ledger.rs` that both call, so no rule is written twice.
+
+| Part | Stored as | Lock |
+|---|---|---|
+| accounts | 65,536 slots, one for each possible client ID, empty until R11 creates the client | one for each slot |
+| used IDs | 64 maps, chosen by the ID modulo 64 | one for each map |
+
+| Row | Locks, in this order |
+|---|---|
+| deposit, withdrawal | the account of its client, then the map of its ID |
+| claim | the account of the client it names, then the map of the ID |
+| `balances` | every account, by rising client ID, and no map |
+
+- A row holds both locks until it is done. So no other row can see a used ID without its deposit, or a state without its money.
+- A row that waits for an account holds nothing. So a busy client makes only its own rows wait.
+- A claim with the wrong client is ignored under the account that it names. It never touches the account of the deposit (R7).
+- `balances` holds all accounts together, copies them and lets go. The text is made afterwards.
+
+### New modules
+
+| Module | Main types | Job |
+|---|---|---|
+| `engine/shared.rs` | `SharedEngine` | The ledger behind locks. Only the standard library. |
+| `server.rs` | | One connection, and the listener. Only with the feature `server`. |
+| `bin/payments-server.rs` | | The address and the exit code. Only with the feature `server`. |
+
+### How we know the locks are right
+
+| What can go wrong | Tool | What this tool cannot do |
+|---|---|---|
+| The lock design allows a deadlock, or a result that no order of single rows gives | A TLA+ model, run by hand with `docs/tla/check.sh` | Check the Rust code. It also has no time and no fairness |
+| The code does not follow the design | loom tests: every interleaving of two or three threads, compared with `Engine` | Go beyond a few rows and a ledger with two slots |
+| The shared ledger reads a rule differently from `Engine` | Random histories through both | Find what the histories do not reach |
+
 ## How we know it works
 
 | What can go wrong | Cheapest tool that catches it | What this tool cannot do |

@@ -38,12 +38,14 @@ Before saying something is done, run the checks and show me the result: `cargo f
 - Nothing goes to stdout before the whole file is read. No `eprintln!` and no `env::args`, because both can panic.
 - We trim fields and read numbers ourselves, never with the CSV library.
 - `reader.rs` stays at about 200 lines without tests. Ask before a rare case makes it much longer.
-- The only libraries are `csv` and `thiserror`.
+- The only libraries are `csv` and `thiserror`. The server adds `tokio` and `tower`, only behind the feature `server`, and `loom` only for its tests.
+- The file command gives exactly the same output with and without the server.
+- The shared ledger locks the account first, then the ID part, and holds both until the row is done. Balances lock every account in rising order, and no ID part. A change to the locks goes into the TLA+ model first.
 
 ## Repo
 
 - Never name the company, and never copy text from the brief into the repo. Write rules in our own words.
-- We work on `main`, without branches or pull requests. I review here in the session, before you commit. Never create or switch a branch. If another branch is checked out, stop and tell me.
+- We work on `main`, and on `server` for the bonus, without other branches or pull requests. I review here in the session, before you commit. Never create or switch a branch. If any other branch is checked out, stop and tell me.
 - I push, and I write everything on GitHub. You may read there. Answer me in the session, and never post.
 - Show me the plan before you commit code, like in `/commit-plan`. When I say "commit this", or ask for one commit for each fix, that is my ok.
 - One change per commit, with its tests. Each commit builds and passes the tests alone. Never mix a cleanup with a change of behaviour. Say why, in the imperative. No attribution lines. The README says how AI was used.

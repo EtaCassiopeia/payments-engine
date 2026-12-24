@@ -121,3 +121,87 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Rules:** none, but it explains D1 to D3 and the known risks
 - **Files:** `README.md`
 - **Done when:** every command in it was run as written, it covers memory, a server and the use of AI, and it does not name the company.
+
+## [ ] 11. A server (bonus)
+
+The file command must give exactly the same output after every part. A new rule gets its ID in `design.md` in the part that adds its tests, because the rules test fails for an ID without a test.
+
+### [x] 11.1 Decisions and tasks
+- **Goal:** write down what we decided for the server, before any code.
+- **Rules:** none yet
+- **Files:** `docs/design.md`, `docs/decisions.md`, `docs/tasks.md`, `CLAUDE.md`
+- **Done when:** the design has a "Server" section, and D25 to D30 give the reasons.
+
+### [ ] 11.2 CI for the branch
+- **Goal:** every push to `server` runs the checks.
+- **Rules:** none
+- **Files:** `.github/workflows/ci.yml`
+- **Done when:** a push to `server` starts the jobs.
+
+### [ ] 11.3 A model of the locks
+- **Goal:** a TLA+ model of the shared ledger, with a script that checks it.
+- **Rules:** none in code. The model states what the L rules will say.
+- **Sizes:** 2 clients, 3 IDs in 2 parts, 3 rows at a time and a balances report.
+- **Files:** `docs/tla/SharedLedger.tla`, `SharedLedger.cfg`, `check.sh`, `docs/design.md`
+- **Done when:** the model passes, also the check that a waiting row holds no ID part. Each broken variant fails when we switch it on: the ID part before the account, the ID released before the deposit is stored, the state read and stored in two lock periods, check and insert of the ID apart, balances with one account after the other, and two rows with opposite lock order.
+
+### [ ] 11.4 Checks as functions
+- **Goal:** move the checks of `Engine` into functions on one ID map and one account, so that a second ledger can call them.
+- **Rules:** R6 to R12, unchanged
+- **Files:** `src/engine/ledger.rs`
+- **Done when:** no test changed, and the sample files give the same output.
+
+### [ ] 11.5 The shared ledger
+- **Goal:** `SharedEngine` with a lock for each client and the used IDs in 64 parts.
+- **Rules:** all R rules, through the same functions
+- **Files:** `src/engine/shared.rs`, `mod.rs`, `account.rs`, `tests/histories.rs`
+- **Done when:** random histories give the same result for every row, and the same balances, as `Engine`. A poisoned lock is not entered again.
+
+### [ ] 11.6 loom tests
+- **Goal:** try every interleaving of a few threads on the real code. Add `loom`, only for these tests.
+- **Rules:** L1, L2 (new)
+- **Files:** `Cargo.toml`, `Cargo.lock`, `src/engine/shared.rs`, `docs/design.md`
+- **Done when:** the tests pass, and each one fails when we break the code like the model in 11.3.
+
+### [ ] 11.7 Single lines
+- **Goal:** read one complete line with the rules of the file reader.
+- **Rules:** the P rules, unchanged
+- **Files:** `src/reader.rs`
+- **Done when:** the same lines give the same result through both readers, also with an open quote, `\r\n`, a byte order mark and invalid UTF-8.
+
+### [ ] 11.8 One connection
+- **Goal:** lines in, answers out, over any stream. Add `tokio` and `tower` behind the feature `server`.
+- **Rules:** new S rules for the header, the answers and when they are sent, `balances`, the stop error, the long line and the line without an end
+- **Files:** `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/server.rs`, `src/batch.rs`, `docs/design.md`
+- **Done when:** a test sends many rows in one write and gets every answer in order. Without the feature, `cargo tree` shows only `csv` and `thiserror`.
+
+### [ ] 11.9 The listener and the program
+- **Goal:** accept connections with a limit of 1000, and the second program.
+- **Rules:** new S rules for the limit, the usage and the stop after a panic
+- **Files:** `Cargo.toml`, `src/server.rs`, `src/bin/payments-server.rs`, `docs/design.md`, `.github/workflows/ci.yml`, `README.md`
+- **Also:** `cargo kani --lib` in CI and in the README, because there are now two programs.
+- **Done when:** two real connections see each other's deposits, a full server serves the next client only after one has left, and `tests/command.rs` passes unchanged.
+
+### [ ] 11.10 Timeout and stop
+- **Goal:** close a connection that is silent or does not take its answers, and stop cleanly with Ctrl-C.
+- **Rules:** new S rules for the timeout and the stop
+- **Files:** `Cargo.toml`, `src/server.rs`, `src/bin/payments-server.rs`, `docs/design.md`
+- **Done when:** tests with short times show both timeouts, and a stop that sends the open answers and ends within its limit.
+
+### [ ] 11.11 Measure against one lock
+- **Goal:** compare `SharedEngine` with one lock around `Engine`, with 1, 100 and 1000 connections.
+- **Rules:** none
+- **Files:** `src/server.rs`, `examples/load.rs`, `Cargo.toml`, `docs/decisions.md`
+- **Done when:** D26 has measured numbers for clients spread evenly and for one busy client, and says how we got them. Then you decide which ledger stays.
+
+### [ ] 11.12 README
+- **Goal:** how to start the server, one example, and what it does not do.
+- **Rules:** none
+- **Files:** `README.md`
+- **Done when:** every command in it was run as written.
+
+### [ ] 11.13 CI
+- **Goal:** check the feature and run loom.
+- **Rules:** none
+- **Files:** `.github/workflows/ci.yml`
+- **Done when:** Clippy and the tests run with and without the feature, loom has its own job, and the oldest Rust version builds the server too.
