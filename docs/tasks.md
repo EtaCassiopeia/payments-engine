@@ -132,7 +132,7 @@ The file command must give exactly the same output after every part. A new rule 
 - **Files:** `docs/design.md`, `docs/decisions.md`, `docs/tasks.md`, `CLAUDE.md`
 - **Done when:** the design has a "Server" section, and D25 to D30 give the reasons.
 
-### [ ] 11.2 CI for the branch
+### [x] 11.2 CI for the branch
 - **Goal:** every push to `server` runs the checks.
 - **Rules:** none
 - **Files:** `.github/workflows/ci.yml`
