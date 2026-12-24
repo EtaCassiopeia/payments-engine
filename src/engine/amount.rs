@@ -11,6 +11,16 @@ const ONE: u64 = 10_000;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Amount(u64);
 
+impl Amount {
+    pub(super) fn checked_add(self, other: Amount) -> Option<Amount> {
+        self.0.checked_add(other.0).map(Amount)
+    }
+
+    pub(super) fn checked_sub(self, other: Amount) -> Option<Amount> {
+        self.0.checked_sub(other.0).map(Amount)
+    }
+}
+
 /// Money that can be negative, in ten-thousandths.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Balance(i64);

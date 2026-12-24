@@ -6,6 +6,13 @@ pub struct ClientId(pub u16);
 #[derive(Eq, Hash, PartialEq)]
 pub struct TxId(pub u32);
 
+#[derive(Clone, Copy)]
+pub enum ClaimStep {
+    Dispute,
+    Resolve,
+    Chargeback,
+}
+
 pub enum Transaction {
     Deposit { client: ClientId, tx: TxId, amount: Amount },
     Withdrawal { client: ClientId, tx: TxId, amount: Amount },

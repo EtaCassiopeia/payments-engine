@@ -5,6 +5,7 @@ use super::{Amount, Balance, Rejection};
 pub struct Account {
     available: Balance,
     held: Amount,
+    locked: bool,
 }
 
 impl Account {
@@ -20,15 +21,41 @@ impl Account {
         self.available.checked_add(self.held).expect("`update` checks that total fits")
     }
 
+    pub fn is_locked(&self) -> bool {
+        self.locked
+    }
+
     pub(super) fn deposit(&mut self, amount: Amount) -> Result<(), Rejection> {
+        self.check_lock()?;
         self.update(self.available.checked_add(amount), Some(self.held))
     }
 
     pub(super) fn withdraw(&mut self, amount: Amount) -> Result<(), Rejection> {
+        self.check_lock()?;
         if !self.available.covers(amount) {
             return Err(Rejection::InsufficientFunds);
         }
         self.update(self.available.checked_sub(amount), Some(self.held))
+    }
+
+    // The next three do not check the lock: a locked account still accepts claims.
+
+    pub(super) fn hold(&mut self, amount: Amount) -> Result<(), Rejection> {
+        self.update(self.available.checked_sub(amount), self.held.checked_add(amount))
+    }
+
+    pub(super) fn release(&mut self, amount: Amount) -> Result<(), Rejection> {
+        self.update(self.available.checked_add(amount), self.held.checked_sub(amount))
+    }
+
+    pub(super) fn charge_back(&mut self, amount: Amount) -> Result<(), Rejection> {
+        self.update(Some(self.available), self.held.checked_sub(amount))?;
+        self.locked = true;
+        Ok(())
+    }
+
+    fn check_lock(&self) -> Result<(), Rejection> {
+        if self.locked { Err(Rejection::AccountLocked) } else { Ok(()) }
     }
 
     /// The only place that changes the money. `None` means that a new value does not fit.
@@ -71,7 +98,7 @@ mod tests {
     }
 
     fn account_with(available: &str, held: &str) -> Account {
-        Account { available: balance(available), held: amount(held) }
+        Account { available: balance(available), held: amount(held), locked: false }
     }
 
     #[test]
@@ -132,6 +159,21 @@ mod tests {
             assert_eq!(account.withdraw(amount(MAX_AMOUNT)), Err(InsufficientFunds));
             assert_eq!(account, account_with(available, "10"));
         }
+    }
+
+    #[test]
+    fn r9_locked_account_refuses_deposit_and_withdrawal() {
+        let mut account = Account { locked: true, ..account_with("5", "10") };
+        assert_eq!(account.deposit(amount("1")), Err(AccountLocked));
+        assert_eq!(account.withdraw(amount("1")), Err(AccountLocked));
+        assert_eq!(account, Account { locked: true, ..account_with("5", "10") });
+    }
+
+    #[test]
+    fn r9_lock_is_checked_before_the_funds() {
+        let mut account = Account { locked: true, ..account_with("5", "10") };
+        assert_eq!(account.withdraw(amount("6")), Err(AccountLocked));
+        assert_eq!(account.deposit(amount(MAX_AMOUNT)), Err(AccountLocked));
     }
 
     #[test]

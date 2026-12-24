@@ -37,16 +37,16 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 
 ## [ ] 4. Claims
 
-### [ ] 4.1 The claim steps
+### [x] 4.1 The claim steps
 - **Goal:** the one match on state and step, the money it moves, and the lock.
 - **Rules:** R3, R4, R5, R8, R9 (deposits and withdrawals), R12 (dispute)
-- **Files:** `src/engine/deposit.rs`, `account.rs`, `rejection.rs`, `transaction.rs`
-- **Done when:** all nine pairs have a test, and an ignored step changes nothing.
+- **Files:** `src/engine/mod.rs`, `deposit.rs`, `account.rs`, `amount.rs`, `rejection.rs`, `transaction.rs`
+- **Done when:** all nine pairs have a test, and an ignored step changes nothing. Until 4.2 uses the steps, `mod.rs` expects the warning about unused functions.
 
 ### [ ] 4.2 Claims in the engine
 - **Goal:** find the deposit, check the client, run the step and store the new state.
 - **Rules:** R6, R7, R9 (claims), R10 and R11 (claims), R13 (chargeback)
-- **Files:** `src/engine/ledger.rs`
+- **Files:** `src/engine/mod.rs`, `ledger.rs`, `transaction.rs`, `deposit.rs`, `rejection.rs`
 - **Done when:** whole sequences through `Engine` give the right balances, also on a locked account.
 
 ## [ ] 5. CSV and the command
