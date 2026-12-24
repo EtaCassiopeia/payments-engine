@@ -16,5 +16,3 @@ Run these. Don't stop at the first failure.
 6. `cargo tree -e normal --depth 1`. Is there a dependency that the design doesn't mention?
 
 Then tell me, in a short table, what passed and what failed. Show the real output for failures. Don't fix anything yet.
-
-If no test checks it automatically yet, also list any rule in `docs/design.md` that has no test named after it.
