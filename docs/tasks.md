@@ -151,7 +151,7 @@ The file command must give exactly the same output after every part. A new rule 
 - **Files:** `src/engine/ledger.rs`
 - **Done when:** no test changed, and the sample files give the same output.
 
-### [ ] 11.5 The shared ledger
+### [x] 11.5 The shared ledger
 - **Goal:** `SharedEngine` with a lock for each client and the used IDs in 64 parts.
 - **Rules:** all R rules, through the same functions
 - **Files:** `src/engine/shared.rs`, `mod.rs`, `account.rs`, `tests/histories.rs`

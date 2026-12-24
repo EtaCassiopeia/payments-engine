@@ -6,7 +6,9 @@
 use std::collections::BTreeMap;
 use std::fmt::Display;
 
-use payments_engine::engine::{Amount, ClaimStep, ClientId, Engine, Rejection, Transaction, TxId};
+use payments_engine::engine::{
+    Amount, ClaimStep, ClientId, Engine, Rejection, SharedEngine, Transaction, TxId,
+};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseResult;
 
@@ -280,5 +282,17 @@ proptest! {
             }
             Ok(())
         })?;
+    }
+
+    /// One row at a time. The loom tests run rows at the same time.
+    #[test]
+    fn shared_engine_gives_the_same_as_engine(rows in history()) {
+        let (mut engine, shared) = (Engine::default(), SharedEngine::default());
+        for row in rows {
+            let expected = engine.apply(row.transaction());
+            prop_assert_eq!(shared.apply(row.transaction()), expected, "{:?}", row);
+        }
+        let accounts = engine.accounts().map(|(client, account)| (client, account.clone()));
+        prop_assert_eq!(shared.balances(), accounts.collect::<Vec<_>>());
     }
 }

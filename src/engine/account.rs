@@ -1,7 +1,7 @@
 use super::{Amount, Balance, Rejection};
 
 /// The money of one client. An error from a change means that nothing changed.
-#[derive(Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Account {
     available: Balance,
     held: Amount,
