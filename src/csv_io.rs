@@ -293,8 +293,10 @@ mod tests {
         assert_eq!(read_row("dispute,1,2,"), claim(1, 2, ClaimStep::Dispute));
         assert_eq!(read_row("resolve,1,2,"), claim(1, 2, ClaimStep::Resolve));
         assert_eq!(read_row("chargeback,1,2,"), claim(1, 2, ClaimStep::Chargeback));
-        for kind in ["Deposit", "DEPOSIT", "deposits", ""] {
-            assert_eq!(read_row(format!("{kind},1,2,5")), Err(BadRow::Type), "{kind:?}");
+        for kind in ["Deposit", "Withdrawal", "Dispute", "Resolve", "Chargeback", "deposits", ""] {
+            for kind in [kind.to_string(), kind.to_uppercase()] {
+                assert_eq!(read_row(format!("{kind},1,2,5")), Err(BadRow::Type), "{kind:?}");
+            }
         }
     }
 
@@ -324,6 +326,14 @@ mod tests {
     }
 
     #[test]
+    fn p3_other_spaces_are_part_of_a_header_name() {
+        for name in ["type\u{a0}", "\u{a0}type", "type\x0b"] {
+            let error = header_error(format!("{name},client,tx,amount\n"));
+            assert_eq!(error.as_deref(), Some("column `type` is missing"), "{name:?}");
+        }
+    }
+
+    #[test]
     fn p4_blank_lines_are_skipped() {
         for blank in ["", " \t ", "\" \"", "\"\""] {
             for end in ["\n", "\r\n"] {
@@ -337,6 +347,13 @@ mod tests {
     fn p4_blank_lines_before_the_header_are_skipped() {
         let file = "\n  \n\r\ntype,client,tx,amount\ndeposit,1,2,5\n";
         assert_eq!(read(file), [deposit(1, 2, "5")]);
+    }
+
+    #[test]
+    fn p4_line_with_other_spaces_is_not_blank() {
+        for line in ["\x0b", "\u{a0}"] {
+            assert_eq!(read_row(line), Err(BadRow::TooFewFields), "{line:?}");
+        }
     }
 
     #[test]
@@ -413,6 +430,11 @@ mod tests {
             deposit,1,2,5,\n";
         let bad = || Err(BadRow::Encoding);
         assert_eq!(read(file), [bad(), bad(), bad(), bad(), deposit(1, 2, "5")]);
+    }
+
+    #[test]
+    fn p10_line_with_only_invalid_utf8_is_not_blank() {
+        assert_eq!(read_row(b"\xff"), Err(BadRow::Encoding));
     }
 
     #[test]
