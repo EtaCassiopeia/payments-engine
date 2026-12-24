@@ -75,7 +75,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `src/main.rs`, `tests/command.rs`, `tests/samples/`, `docs/decisions.md`
 - **Done when:** the real program gives the expected output for every sample file.
 
-## [ ] 6. Property tests and the rules test
+## [x] 6. Property tests and the rules test
 
 ### [x] 6.1 Long histories
 - **Goal:** random transactions, with the I rules checked after every one. Add `proptest`, only for tests.
@@ -83,7 +83,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `Cargo.toml`, `Cargo.lock`, `tests/histories.rs`
 - **Done when:** the histories often reach disputes, chargebacks and the limits. We count this once and look at the numbers.
 
-### [ ] 6.2 Odd input and the rules test
+### [x] 6.2 Odd input and the rules test
 - **Goal:** random bytes and amounts, and a test that finds rules without a test.
 - **Rules:** P9 and I8 with random amounts, and P11 with random files. The rules test covers all IDs.
 - **Files:** `tests/input.rs`, `tests/rules.rs`
