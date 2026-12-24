@@ -283,6 +283,44 @@ The line without a line end is not applied. This is stricter than P13: a connect
 | The code does not follow the design | loom tests: every interleaving of two or three threads, compared with `Engine` | Go beyond a few rows and a ledger with two slots |
 | The shared ledger reads a rule differently from `Engine` | Random histories through both | Find what the histories do not reach |
 
+### The model of the locks
+
+The model is `docs/tla/SharedLedger.tla`. This command checks it, and needs the TLA+ tools (`tlc`) with Java. It takes about 10 minutes.
+
+```sh
+docs/tla/check.sh
+```
+
+- **Sizes:** 2 clients, 3 IDs in 2 parts (IDs 1 and 3 share a part), 3 rows at the same time, and one balances report. Each row can have any of the five types, any client and any ID. A run starts from an empty ledger, or from one where client 1 has a disputed deposit.
+- **Steps:** a row is modelled as its single steps: take a lock, check the ID, mark it, change the account, store the record, let go. So only the locks make a row whole.
+
+TLC tries every interleaving of these steps, and checks:
+
+| Check | When |
+|---|---|
+| No deadlock | in every state |
+| Held is the sum of the disputed deposits (I2) | whenever nobody holds the account |
+| The total is the stored deposits minus the withdrawals (I3) | whenever nobody holds the account |
+| A row that waits for a busy account holds no ID part | in every state |
+| All answers, the report and the final ledger are those of some order of the same operations one at a time. An operation that was done before another started comes first in that order | at the end |
+
+Each broken variant of the design must fail. The script runs them too:
+
+| Variant | What it breaks | Caught by |
+|---|---|---|
+| `id_first` | A row takes the ID part before the account | the check for a waiting row |
+| `opposite_order` | Claims take the ID part first, the other rows the account | a deadlock |
+| `id_released_early` | The ID part is free between marking the ID and storing the deposit | the order one at a time |
+| `state_in_two_periods` | A claim reads the state, lets go, and locks again to move the money | held and the disputed deposits |
+| `check_then_insert` | The ID is checked and marked in two lock periods | the total and the stored deposits |
+| `balances_one_by_one` | The report locks and copies one account after the other | the order one at a time |
+
+What the model does not show:
+
+- It has no time and no fairness. So it does not show that a balances report gets its turn at a busy account.
+- Its rows and its one-at-a-time order use the same money rules. A wrong money rule would pass.
+- Three rows and one report. A fault that needs four rows at the same time would pass.
+
 ## How we know it works
 
 | What can go wrong | Cheapest tool that catches it | What this tool cannot do |

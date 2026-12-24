@@ -138,7 +138,7 @@ The file command must give exactly the same output after every part. A new rule 
 - **Files:** `.github/workflows/ci.yml`
 - **Done when:** a push to `server` starts the jobs.
 
-### [ ] 11.3 A model of the locks
+### [x] 11.3 A model of the locks
 - **Goal:** a TLA+ model of the shared ledger, with a script that checks it.
 - **Rules:** none in code. The model states what the L rules will say.
 - **Sizes:** 2 clients, 3 IDs in 2 parts, 3 rows at a time and a balances report.
