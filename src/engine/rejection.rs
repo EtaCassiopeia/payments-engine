@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 /// Why a transaction was not applied.
-#[derive(Debug, Error, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum Rejection {
     #[error("transaction ID was already used")]
     RepeatedId,

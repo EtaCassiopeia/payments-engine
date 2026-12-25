@@ -8,7 +8,7 @@ const DECIMALS: usize = 4;
 const ONE: u64 = 10_000;
 
 /// Money that is never negative, in ten-thousandths.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Amount(u64);
 
 impl Amount {
@@ -22,7 +22,7 @@ impl Amount {
 }
 
 /// Money that can be negative, in ten-thousandths.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Balance(i64);
 
 impl Balance {
@@ -40,7 +40,7 @@ impl Balance {
     }
 }
 
-#[derive(Debug, Error, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum ParseAmountError {
     #[error("unexpected character {0:?}")]
     UnexpectedCharacter(char),

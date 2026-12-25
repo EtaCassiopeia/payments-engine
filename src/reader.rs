@@ -7,7 +7,7 @@ use thiserror::Error;
 use crate::engine::{ClaimStep, ClientId, ParseAmountError, Transaction, TxId};
 
 /// Why a row was skipped.
-#[derive(Debug, Error, PartialEq)]
+#[derive(Debug, Eq, Error, PartialEq)]
 pub enum BadRow {
     #[error("text is not valid UTF-8")]
     Encoding,

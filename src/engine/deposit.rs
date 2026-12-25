@@ -7,7 +7,7 @@ pub(super) struct Deposit {
     pub(super) state: DepositState,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[must_use = "store the new state, because the money has already moved"]
 pub(super) enum DepositState {
     Normal,
