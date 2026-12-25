@@ -196,6 +196,7 @@ A bonus. The rules are in the "Server" section of [design.md](design.md).
   | 100 | 5,195 | 1,821 | 1,775 | 2,007 |
   | 1000 | 5,106 | 1,810 | 1,762 | 2,014 |
 
+  - With 50,000 clients, each connection has mostly its own clients, so this is the best case for our locks. One busy client is the worst case. Real traffic is somewhere between them.
   - How: `examples/load.rs`, with the two commands at its top. Every group of rows is a deposit, its dispute, its resolve and a withdrawal. Each connection sends all its rows without waiting and reads the answers at the same time. Every run starts a new server, checks that every answer is `ok`, and compares the balances at the end with the expected ones, so no row was lost.
   - The server with one lock is not in the repo. For it we built a copy of the code in which the server's ledger was a `Mutex<Engine>` with the same two functions, `apply` and `balances`, and nothing else was changed. The load program started that program in place of ours.
   - Machine: Apple M4, 10 cores, 24 GB, macOS, Rust 1.100.1. The load and the server share the cores, so the server numbers are too low for both, and they say more about the difference than about the speed.

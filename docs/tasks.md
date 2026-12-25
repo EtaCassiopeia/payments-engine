@@ -122,7 +122,7 @@ Every part is done when its rules have tests, the three checks from `CLAUDE.md` 
 - **Files:** `README.md`
 - **Done when:** every command in it was run as written, it covers memory, a server and the use of AI, and it does not name the company.
 
-## [ ] 11. A server (bonus)
+## [x] 11. A server (bonus)
 
 The file command must give exactly the same output after every part. A new rule gets its ID in `design.md` in the part that adds its tests, because the rules test fails for an ID without a test.
 

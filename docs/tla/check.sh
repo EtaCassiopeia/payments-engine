@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks the lock design with TLC, and then that every broken variant is caught.
-# Needs `tlc` on the path (the TLA+ tools, with Java). Takes about 10 minutes.
+# Needs `tlc` on the path (the TLA+ tools, with Java). Takes about 8 minutes.
 set -u
 cd "$(dirname "$0")" || exit 1
 work=$(mktemp -d) || exit 1

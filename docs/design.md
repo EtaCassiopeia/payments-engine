@@ -207,7 +207,7 @@ flowchart LR
 
 ## Server
 
-A bonus, built in task 11. The file command above does not change. The rules of this section get their IDs (S for the server, L for the locks) in the step that adds their tests, so the S rules have none yet. The reasons are in D25 to D30.
+A bonus, built in task 11. The file command above does not change. The rules of this section have the IDs S1 to S19 for the server, and L1 and L2 for the locks. The reasons are in D25 to D30.
 
 A second program, `payments-server <address>`, listens on TCP. All connections share one ledger in memory. A connection is a stream of lines like a file, and the P rules hold for it, with the exceptions below.
 
@@ -257,12 +257,13 @@ If the client is gone, so that reading or sending fails, the connection just end
 | S8 | A last line without a line end is answered with an error and is not applied. |
 | S9 | If reading or sending fails, the connection ends without a report. The rows before it stay applied. |
 | S10 | After an `error:` line the server sends nothing more. It reads what the client still sends, throws it away, and closes when the client closes. |
-
 | S15 | A connection that sends no complete line for 30 seconds gets `error: no complete line for 30 seconds` and closes. Single bytes do not count. |
 | S16 | Everything that waits for the client must be taken within 30 seconds, or the connection closes without a message. A `balances` report counts as one piece, however many writes it needs. |
 | S17 | All the reading after an error (S10) together takes at most 30 seconds. |
 
 The 30 seconds of S16 are for the whole piece and not for each write. Otherwise a client could take a few KB every 29 seconds, and keep its place and the copy of the accounts for hours. So a client must take a full report of about 2 MB in 30 seconds.
+
+A silent client can keep its place for up to 60 seconds: 30 until the error of S15, and 30 more for the reading after it (S17), if it does not close.
 
 S10 is there because a client may still be sending when the error comes. If the server closed at once with unread input, the system would reset the connection, and the client could lose the answers that were already on the way.
 
@@ -306,7 +307,7 @@ The times are in one small struct, `Times`, so that the tests can use short ones
 - A row that waits for an account holds nothing. So a busy client makes only its own rows wait.
 - A claim with the wrong client is ignored under the account that it names. It never touches the account of the deposit (R7).
 - `balances` holds all accounts together, copies them and lets go. The text is made afterwards.
-- A limit: the copy lives until its report is sent, and with all 65,536 clients it is about 2 MB. So 1000 connections that ask at once and read slowly need about 2 GB. The time limit for sending ends this, if it covers the whole report.
+- A limit: the copy lives until its report is sent, and with all 65,536 clients it is about 2 MB. So 1000 connections that ask at once and read slowly need about 2 GB. The time limit for sending ends this, because it covers the whole report (S16).
 
 ### L: rows at the same time
 
@@ -348,12 +349,12 @@ loom cannot see the first one. With the ID part first, every answer is still rig
 | What can go wrong | Tool | What this tool cannot do |
 |---|---|---|
 | The lock design allows a deadlock, or a result that no order of single rows gives | A TLA+ model, run by hand with `docs/tla/check.sh` | Check the Rust code. It also has no time and no fairness |
-| The code does not follow the design | loom tests: every interleaving of two or three threads, compared with `Engine` | Go beyond a few rows and a ledger with two slots |
+| The code does not follow the design | loom tests: every interleaving of two threads, compared with `Engine` | Go beyond a few rows and a ledger with two slots |
 | The shared ledger reads a rule differently from `Engine` | Random histories through both | Find what the histories do not reach |
 
 ### The model of the locks
 
-The model is `docs/tla/SharedLedger.tla`. This command checks it, and needs the TLA+ tools (`tlc`) with Java. It takes about 10 minutes.
+The model is `docs/tla/SharedLedger.tla`. This command checks it, and needs the TLA+ tools (`tlc`) with Java. It takes about 8 minutes.
 
 ```sh
 docs/tla/check.sh
