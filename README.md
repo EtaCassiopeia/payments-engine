@@ -70,7 +70,7 @@ None of this can show that we understood the task correctly. That is why the ass
 
 The file is read as a stream, but we remember every transaction ID, to find repeated ones and to dispute old deposits. On an Apple M4, with `--release`, 10 million rows took 2 seconds and 0.84 GB, and 100 million rows took 24 seconds and 6.7 GB. [D21](docs/decisions.md) says how we measured, and what we would change for bigger files.
 
-This branch has no server. The engine can be used in one, because it has no input or output of its own. See the bonus below.
+Many streams at the same time are the bonus at the end of this page.
 
 ## Known risks
 
@@ -81,13 +81,80 @@ Two rare ones are in [docs/decisions.md](docs/decisions.md#known-risks).
 
 ## Bonus: a small server
 
-The branch [`server`](https://github.com/EtaCassiopeia/payments-engine/tree/server) has a small async TCP server on the same engine. It is one node, and everything is in memory only.
+This part is extra. The file command above does not change: it is still what a plain `cargo run` starts, and without the feature `server` the build has the same two libraries as before.
 
-- Tokio serves many connections, and tower limits how many.
-- Every client has its own lock. With many clients that is about 3 times faster than one lock around everything.
-- A TLA+ model checks the design of the locks, and loom tests check the code.
+```sh
+cargo run --release --features server --bin payments-server -- 127.0.0.1:7878
+```
 
-The details are in the README of that branch.
+It prints `listening on 127.0.0.1:7878` and takes up to 1000 connections. All of them share one ledger in memory. A connection is a CSV stream like a file, with its own header and its own line numbers. Every row gets an answer: `ok`, or the text that the file command writes to stderr. The line `balances` gives all balances as they were at one moment, and then an empty line.
+
+```sh
+printf 'type,client,tx,amount\ndeposit,1,1,100\nwithdrawal,1,2,250\ndispute,1,1\nbalances\n' | nc 127.0.0.1 7878
+```
+
+```
+ok
+line 3: refused: not enough available funds
+ok
+client,available,held,total,locked
+1,0.0000,100.0000,100.0000,false
+
+```
+
+A second connection sees what the first one did. Here its first deposit uses an ID that is already taken:
+
+```sh
+printf 'type,client,tx,amount\ndeposit,2,1,5\ndeposit,2,3,5\nbalances\n' | nc 127.0.0.1 7878
+```
+
+```
+line 2: refused: transaction ID was already used
+ok
+client,available,held,total,locked
+1,0.0000,100.0000,100.0000,false
+2,5.0000,0.0000,5.0000,false
+
+```
+
+A wrong header, a line break inside a field, a line of more than 1024 bytes or 30 seconds without a complete line close that one connection, with a line like `error: column `tx` is missing`. Ctrl-C stops the server: it accepts nobody new, answers the lines it already has, and ends with exit code 0. The rules are S1 to S19 in [docs/design.md](docs/design.md#server).
+
+### One lock for each client
+
+Two rows wait for each other only if they have the same client, or if their IDs are in the same one of 64 parts. We compared this with the simple way, one lock around the whole engine, and wanted to take the simple way if it was just as fast. It was not:
+
+| Rows per second | A lock for each client | One lock |
+|---|---|---|
+| the ledgers alone, 8 threads, 50,000 clients | 36.5 million | 5.0 million |
+| the server, 8 connections, 50,000 clients | 5.4 million | 1.6 million |
+| the server, 8 connections, one busy client | 1.8 million | 1.9 million |
+
+So it is about 3 times faster in the server when the rows are for many clients, and about 10% slower when they are all for one. [D26](docs/decisions.md) has all the numbers and says how we measured them, with `examples/load.rs`.
+
+### How we tested it
+
+```sh
+cargo test --all-features
+cargo clippy --all-targets --all-features -- -D warnings
+RUSTFLAGS="--cfg loom" cargo test --release --lib loom
+docs/tla/check.sh
+```
+
+- **The same checks for both ledgers.** The money rules are written once, and random histories must give the same answers and balances from the shared ledger as from the plain engine.
+- **A TLA+ model of the locks.** It tries every order of three rows and a balances report, and checks that the result is one that the rows could also give one after the other. Six broken versions of the design must fail. It needs `tlc`, takes about 8 minutes, and is run by hand.
+- **loom tests for the code.** They try every interleaving of two threads on the real ledger. They run in CI.
+- **Tests with real sockets** for the limit of connections, the times, a client that is gone or too slow, and the stop.
+- **The load program** checks every answer and all balances at the end of every run.
+
+### Limits
+
+- Everything is in memory. A restart starts from zero, and the used IDs grow for as long as the server runs.
+- Rows of different connections are applied in the order in which they arrive. Only inside one connection is the order that of the file.
+- If a connection breaks, the client cannot know whether its last rows were applied.
+- Only Ctrl-C stops the server cleanly. The signal `TERM` ends it at once, and answers that were not sent yet are lost.
+- There is no login and no encryption. Whoever reaches the port can send rows and read every balance.
+- A client must take a full balances report, about 2 MB with every possible client, within 30 seconds.
+- The numbers 1000, 1024, 30 and 64 are fixed, and only the kind of lock was measured.
 
 ## Use of AI
 

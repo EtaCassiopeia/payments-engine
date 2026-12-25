@@ -195,7 +195,7 @@ The file command must give exactly the same output after every part. A new rule 
 - **Files:** `examples/load.rs`, `Cargo.toml`, `docs/decisions.md`. No trait in the server: the server with one lock is built in a copy outside the repo.
 - **Done when:** D26 has measured numbers for clients spread evenly and for one busy client, and says how we got them. Then you decide which ledger stays.
 
-### [ ] 11.12 README
+### [x] 11.12 README
 - **Goal:** how to start the server, one example, and what it does not do.
 - **Rules:** none
 - **Files:** `README.md`
