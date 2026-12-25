@@ -23,6 +23,10 @@ name = "payments-server"
 path = "src/bin/payments-server.rs"
 required-features = ["server"]
 
+[[example]]
+name = "load"
+required-features = ["server"]
+
 [dev-dependencies]
 # The other features are for tests that crash or hang, and need 18 more packages.
 proptest = { version = "1", default-features = false, features = ["std"] }

@@ -166,7 +166,7 @@ A bonus. The rules are in the "Server" section of [design.md](design.md).
 ### D26. One lock for each client, and the used IDs in 64 parts
 - **Why:** two rows wait for each other only if they have the same client, or IDs in the same part. A client ID is a `u16`, so the accounts fit a fixed array. Then no shared structure changes when a client is created, and the order of the output is the order of the array. The account is locked first, so a row that waits for a busy client holds nothing.
 - **Considered:**
-  - One lock around `Engine`. This is the simplest and leaves the engine as it is, but only one core applies rows. We measure against it, and take it if it is just as fast.
+  - One lock around `Engine`. This is the simplest and leaves the engine as it is, but only one core applies rows. We measured against it, see below. With many clients it is about 3 times slower in the server from 8 connections on. With one busy client it is about 10% faster, and we accept that.
   - One task that owns the engine, with a queue. The same, with a queue between every row and the engine.
   - The ID part first, then the account. Then the waiting rows of one busy client hold most ID parts, and every other client waits behind them.
   - A read-write lock. Every row writes, so it helps only two balances reports at once.
@@ -178,6 +178,27 @@ A bonus. The rules are in the "Server" section of [design.md](design.md).
   - `balances` takes 65,536 locks, and the rows wait during that time.
   - The lock of the standard library is not fair. A balances report can wait for a busy account while it holds the accounts below it.
   - 64 parts is a guess until we measure.
+- **Measured** against one lock around `Engine`, in thousands of rows per second. Each number is the middle one of three runs. The three were never more than 13% apart.
+
+  The ledgers alone, 8 threads, 8 million rows, no network:
+
+  | Load | Lock for each client | One lock |
+  |---|---|---|
+  | 50,000 clients | 36,530 | 4,972 |
+  | one busy client | 5,529 | 6,861 |
+
+  The real server in release mode, 1.2 million rows over all connections:
+
+  | Connections | 50,000 clients: lock for each client | 50,000 clients: one lock | One busy client: lock for each client | One busy client: one lock |
+  |---|---|---|---|---|
+  | 1 | 4,167 | 3,859 | 4,511 | 4,494 |
+  | 8 | 5,405 | 1,600 | 1,754 | 1,923 |
+  | 100 | 5,195 | 1,821 | 1,775 | 2,007 |
+  | 1000 | 5,106 | 1,810 | 1,762 | 2,014 |
+
+  - How: `examples/load.rs`, with the two commands at its top. Every group of rows is a deposit, its dispute, its resolve and a withdrawal. Each connection sends all its rows without waiting and reads the answers at the same time. Every run starts a new server, checks that every answer is `ok`, and compares the balances at the end with the expected ones, so no row was lost.
+  - The server with one lock is not in the repo. For it we built a copy of the code in which the server's ledger was a `Mutex<Engine>` with the same two functions, `apply` and `balances`, and nothing else was changed. The load program started that program in place of ours.
+  - Machine: Apple M4, 10 cores, 24 GB, macOS, Rust 1.100.1. The load and the server share the cores, so the server numbers are too low for both, and they say more about the difference than about the speed.
 
 ### D27. A model for the lock design, and loom for the code
 - **Why:** a mistake in the lock order shows only in a rare interleaving, and a normal test almost never meets it. The model tries every interleaving of the design, and loom tries every interleaving of the real code for a few threads. `Engine` says what the right result is.

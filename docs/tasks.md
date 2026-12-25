@@ -189,10 +189,10 @@ The file command must give exactly the same output after every part. A new rule 
 - **Done when:** tests with short times show both timeouts, and a stop that sends the open answers and ends within its limit.
 - **Careful:** the time for sending covers everything that is waiting to be sent, also a whole `balances` report, and not each write alone. Otherwise a client can take a few KB every 29 seconds, and keep its place and the copy of the accounts for hours. Add a test for exactly that client. The reading after an error (S10) needs a limit as well, or a client that sends forever keeps its place.
 
-### [ ] 11.11 Measure against one lock
-- **Goal:** compare `SharedEngine` with one lock around `Engine`, with 1, 100 and 1000 connections.
+### [x] 11.11 Measure against one lock
+- **Goal:** compare `SharedEngine` with one lock around `Engine`: the ledgers alone with 8 threads, and the server with 1, 8, 100 and 1000 connections.
 - **Rules:** none
-- **Files:** `src/server.rs`, `examples/load.rs`, `Cargo.toml`, `docs/decisions.md`
+- **Files:** `examples/load.rs`, `Cargo.toml`, `docs/decisions.md`. No trait in the server: the server with one lock is built in a copy outside the repo.
 - **Done when:** D26 has measured numbers for clients spread evenly and for one busy client, and says how we got them. Then you decide which ledger stays.
 
 ### [ ] 11.12 README
