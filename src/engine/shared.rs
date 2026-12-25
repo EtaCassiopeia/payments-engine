@@ -46,17 +46,17 @@ impl SharedEngine {
         // The ID comes before the client: if it is wrong, the client can be wrong too.
         match transaction {
             Transaction::Deposit { client, tx, amount } => {
-                let (mut account, mut records) = self.lock(client, &tx);
+                let (mut account, mut records) = self.lock(client, tx);
                 let record = records.use_id(tx)?;
                 record.deposit(account.get_or_insert_default(), client, amount)
             }
             Transaction::Withdrawal { client, tx, amount } => {
-                let (mut account, mut records) = self.lock(client, &tx);
+                let (mut account, mut records) = self.lock(client, tx);
                 records.use_id(tx)?;
                 account.get_or_insert_default().withdraw(amount)
             }
             Transaction::Claim { client, tx, step } => {
-                let (mut account, mut records) = self.lock(client, &tx);
+                let (mut account, mut records) = self.lock(client, tx);
                 let deposit = records.deposit_of(client, tx)?;
                 let account =
                     account.as_mut().expect("the account is created before its deposit is stored");
@@ -82,7 +82,7 @@ impl SharedEngine {
     fn lock(
         &self,
         client: ClientId,
-        tx: &TxId,
+        tx: TxId,
     ) -> (MutexGuard<'_, Option<Account>>, MutexGuard<'_, Records>) {
         let account = self.accounts.get(usize::from(client.0));
         let account = locked(account.expect("there is a slot for every client ID"));
