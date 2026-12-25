@@ -151,7 +151,7 @@ docs/tla/check.sh
 - Everything is in memory. A restart starts from zero, and the used IDs grow for as long as the server runs.
 - Rows of different connections are applied in the order in which they arrive. Only inside one connection is the order that of the file.
 - If a connection breaks, the client cannot know whether its last rows were applied.
-- Only Ctrl-C stops the server cleanly. The signal `TERM` ends it at once, and answers that were not sent yet are lost.
+- Only Ctrl-C stops the server cleanly, and that takes 5 seconds if a client keeps its connection open. The signal `TERM` ends it at once, and answers that were not sent yet are lost.
 - There is no login and no encryption. Whoever reaches the port can send rows and read every balance.
 - A client must take a full balances report, about 2 MB with every possible client, within 30 seconds.
 - The numbers 1000, 1024, 30 and 64 are fixed, and only the kind of lock was measured.

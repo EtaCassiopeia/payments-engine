@@ -293,8 +293,8 @@ S10 is there because a client may still be sending when the error comes. If the 
 | S12 | If accepting fails, for example with too many open files, the server waits 100 ms and tries again. It does not stop. Only the first failure in a row gets a line on stderr. |
 | S13 | If a connection panics, the server stops, also while it waits for a free place or for a new client. The exit code is 1. |
 | S14 | The program takes exactly one argument, the address to listen on: `payments-server 127.0.0.1:7878`. With anything else it prints the usage, and the exit code is 1. When it listens, it prints `listening on` and the real address to stdout, so port 0 can be used. |
-| S18 | On Ctrl-C the server accepts nobody new. Every connection applies the complete lines that it already has, sends the answers and closes, as if its input had ended. When all are closed, the exit code is 0. |
-| S19 | Connections that are still open 5 seconds after Ctrl-C are cut. If a connection panics in that time, the exit code is still 1. |
+| S18 | On Ctrl-C the server accepts nobody new. Every connection applies the complete lines that it already has, sends the answers and closes its side, as if its input had ended. Then it waits until the client closes too, for the reason of S10. When all are closed, the exit code is 0. |
+| S19 | Connections that are still open 5 seconds after Ctrl-C are cut. So the stop takes 5 seconds if any client keeps its connection open. If a connection panics in that time, the exit code is still 1. |
 
 The times are in one small struct, `Times`, so that the tests can use short ones.
 
