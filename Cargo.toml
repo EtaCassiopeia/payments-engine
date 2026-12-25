@@ -11,7 +11,7 @@ csv = "1"
 thiserror = "2"
 # Only for the server (D30). Never a dev-dependency: the loom tests set `--cfg loom` for every
 # package, and `tokio` does not build with it.
-tokio = { version = "1", optional = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tokio = { version = "1", optional = true, features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower = { version = "0.5", optional = true, default-features = false, features = ["limit", "util"] }
 
 [features]

@@ -1,12 +1,14 @@
 use std::env;
 use std::ffi::OsString;
+use std::future::pending;
 use std::io::{self, Write};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use payments_engine::server;
+use payments_engine::server::{self, Times};
 use tokio::net::TcpListener;
 use tokio::runtime::Builder;
+use tokio::signal;
 
 fn main() -> ExitCode {
     let Err(message) = run() else { return ExitCode::SUCCESS };
@@ -33,7 +35,15 @@ fn run() -> Result<(), String> {
         if let Ok(address) = listener.local_addr() {
             let _ = writeln!(io::stdout(), "listening on {address}");
         }
-        Err(format!("error: {}", server::listen(listener, Arc::default()).await))
+        // If the signal cannot be watched, the server still runs. It just has no clean stop.
+        let ctrl_c = async {
+            if signal::ctrl_c().await.is_err() {
+                pending::<()>().await;
+            }
+        };
+        server::listen(listener, Arc::default(), Times::default(), ctrl_c)
+            .await
+            .map_err(|error| format!("error: {error}"))
     })
 }
 

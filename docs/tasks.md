@@ -182,10 +182,10 @@ The file command must give exactly the same output after every part. A new rule 
 - **Also:** `cargo kani --lib` in CI and in the README, because there are now two programs.
 - **Done when:** two real connections see each other's deposits, a full server serves the next client only after one has left, a client that still sends after an error gets the error and no reset, and `tests/command.rs` passes unchanged.
 
-### [ ] 11.10 Timeout and stop
+### [x] 11.10 Timeout and stop
 - **Goal:** close a connection that is silent or does not take its answers, and stop cleanly with Ctrl-C.
-- **Rules:** new S rules for the timeout and the stop
-- **Files:** `Cargo.toml`, `src/server.rs`, `src/bin/payments-server.rs`, `docs/design.md`
+- **Rules:** S15 to S19
+- **Files:** `Cargo.toml`, `Cargo.lock`, `src/server.rs`, `src/bin/payments-server.rs`, `tests/server.rs`, `docs/design.md`
 - **Done when:** tests with short times show both timeouts, and a stop that sends the open answers and ends within its limit.
 - **Careful:** the time for sending covers everything that is waiting to be sent, also a whole `balances` report, and not each write alone. Otherwise a client can take a few KB every 29 seconds, and keep its place and the copy of the accounts for hours. Add a test for exactly that client. The reading after an error (S10) needs a limit as well, or a client that sends forever keeps its place.
 

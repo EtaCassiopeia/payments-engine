@@ -58,3 +58,27 @@ fn s14_program_serves_on_its_address() {
     let expected = "ok\nclient,available,held,total,locked\n1,5.0000,0.0000,5.0000,false\n\n";
     assert_eq!(answers.as_deref(), Some(expected), "{first_line:?}");
 }
+
+/// Ctrl-C is the signal `INT`.
+#[cfg(unix)]
+#[test]
+fn s18_ctrl_c_stops_the_program_with_exit_code_0() {
+    let mut server = program().arg("127.0.0.1:0").stdout(Stdio::piped()).spawn().unwrap();
+    // After this line the program listens, and it watches the signal.
+    let mut first_line = String::new();
+    BufReader::new(server.stdout.take().unwrap()).read_line(&mut first_line).unwrap();
+    let port: u16 = first_line.trim_end().rsplit(':').next().unwrap().parse().unwrap();
+    let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    client.write_all(b"type,client,tx,amount\ndeposit,1,1,5\n").unwrap();
+    let mut answer = [0; 3];
+    client.read_exact(&mut answer).unwrap();
+
+    let signal = Command::new("kill").args(["-INT", &server.id().to_string()]).status().unwrap();
+    assert!(signal.success());
+    // The server closes its side, and when the client closes too, the program ends.
+    let mut rest = String::new();
+    client.read_to_string(&mut rest).unwrap();
+    drop(client);
+    assert_eq!(server.wait().unwrap().code(), Some(0));
+    assert_eq!((answer.as_slice(), rest.as_str()), (b"ok\n".as_slice(), ""));
+}

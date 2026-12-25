@@ -1,7 +1,8 @@
 //! The server: it accepts clients, and for each connection lines go in and answers come out
-//! (S1 to S14).
+//! (S1 to S19).
 
 use std::convert::Infallible;
+use std::future::pending;
 use std::io;
 use std::mem;
 use std::sync::Arc;
@@ -12,8 +13,9 @@ use tokio::io::{
     AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, BufWriter,
 };
 use tokio::net::{TcpListener, TcpStream};
-use tokio::task::JoinSet;
-use tokio::time::sleep;
+use tokio::sync::watch;
+use tokio::task::{JoinError, JoinSet};
+use tokio::time::{sleep, timeout};
 use tower::limit::ConcurrencyLimit;
 use tower::{Service, ServiceExt, service_fn};
 
@@ -33,27 +35,61 @@ const MAX_ANSWERS: usize = 8 * 1024;
 #[error("a connection panicked")]
 pub struct ConnectionPanicked;
 
-/// Serves the clients of `listener`. It returns only when a connection panicked.
-pub async fn listen(listener: TcpListener, ledger: Arc<SharedEngine>) -> ConnectionPanicked {
-    accept_all(&listener, ConcurrencyLimit::new(connection(ledger), MAX_CONNECTIONS)).await
+/// How long the server waits. The tests use shorter times.
+#[derive(Clone, Copy, Debug)]
+pub struct Times {
+    /// For one complete line, for the client to take everything that waits for it, and for all
+    /// the reading after an error (S15 to S17).
+    pub client: Duration,
+    /// For the connections to close after the stop (S19).
+    pub stop: Duration,
+}
+
+impl Default for Times {
+    fn default() -> Self {
+        Times { client: Duration::from_secs(30), stop: Duration::from_secs(5) }
+    }
+}
+
+/// Serves the clients of `listener` until `stop` is done. Then it lets the connections close,
+/// and returns (S18).
+pub async fn listen(
+    listener: TcpListener,
+    ledger: Arc<SharedEngine>,
+    times: Times,
+    stop: impl Future<Output = ()>,
+) -> Result<(), ConnectionPanicked> {
+    let (stopping, stopped) = watch::channel(false);
+    let connection = connection(ledger, times.client, stopped);
+    let connections = ConcurrencyLimit::new(connection, MAX_CONNECTIONS);
+    serve_all(listener, connections, stop, &stopping, times.stop).await
 }
 
 /// What the server does with one client.
 fn connection(
     ledger: Arc<SharedEngine>,
+    time: Duration,
+    stopped: watch::Receiver<bool>,
 ) -> impl Service<TcpStream, Response = (), Error = Infallible, Future: Send + 'static> {
     service_fn(move |stream: TcpStream| {
-        let ledger = Arc::clone(&ledger);
+        let (ledger, stopped) = (Arc::clone(&ledger), stopped.clone());
         async move {
             let (input, output) = stream.into_split();
-            serve(&ledger, input, output).await;
+            serve(&ledger, input, output, time, stopped).await;
             Ok(())
         }
     })
 }
 
-/// `connections` has the limit. It is ready when there is a free place.
-async fn accept_all<S>(listener: &TcpListener, mut connections: S) -> ConnectionPanicked
+/// `connections` has the limit. It is ready when there is a free place. `stopping` tells the
+/// connections that the server stops.
+async fn serve_all<S>(
+    listener: TcpListener,
+    mut connections: S,
+    stop: impl Future<Output = ()>,
+    stopping: &watch::Sender<bool>,
+    stop_time: Duration,
+) -> Result<(), ConnectionPanicked>
 where
     S: Service<TcpStream, Response = (), Error = Infallible>,
     S::Future: Send + 'static,
@@ -61,18 +97,39 @@ where
     // All connections are in here, so we see a panic while we wait for anything else (S13).
     let mut tasks = JoinSet::new();
     let mut failing = false;
+    tokio::pin!(stop);
     loop {
         tokio::select! {
-            stream = next_client(listener, &mut connections, &mut failing) => {
+            stream = next_client(&listener, &mut connections, &mut failing) => {
                 tasks.spawn(connections.call(stream));
             }
-            Some(ended) = tasks.join_next() => {
-                // We stop no task, so an error is a panic.
-                if ended.is_err() {
-                    return ConnectionPanicked;
-                }
-            }
+            Some(ended) = tasks.join_next() => no_panic(ended)?,
+            () = &mut stop => break,
         }
+    }
+    // From here on nobody new gets in (S18).
+    drop(listener);
+    stopping.send_replace(true);
+    if let Ok(closed) = timeout(stop_time, all_closed(&mut tasks)).await {
+        return closed;
+    }
+    // One stuck client must not keep the server alive (S19).
+    tasks.abort_all();
+    all_closed(&mut tasks).await
+}
+
+async fn all_closed<T: 'static>(tasks: &mut JoinSet<T>) -> Result<(), ConnectionPanicked> {
+    while let Some(ended) = tasks.join_next().await {
+        no_panic(ended)?;
+    }
+    Ok(())
+}
+
+/// A connection that we cut at the stop is fine. A panic is not.
+fn no_panic<T>(ended: Result<T, JoinError>) -> Result<(), ConnectionPanicked> {
+    match ended {
+        Err(error) if error.is_panic() => Err(ConnectionPanicked),
+        Ok(_) | Err(_) => Ok(()),
     }
 }
 
@@ -116,78 +173,113 @@ async fn until_ok<T, F: Future<Output = io::Result<T>>>(
     }
 }
 
-/// Serves one connection until its input ends, a rule closes it, or the client is gone.
-pub async fn serve(
+/// Serves one connection until its input ends, a rule closes it, the client is gone, or the
+/// server stops. `time` is `Times::client`.
+async fn serve(
     ledger: &SharedEngine,
     input: impl AsyncRead + Unpin,
     output: impl AsyncWrite + Unpin,
+    time: Duration,
+    stop: watch::Receiver<bool>,
 ) {
     let input = BufReader::new(input);
     // When it is full, a write waits until the client took the answers. In that time we read no
     // line, so the answers of one connection never need more memory than this (S4).
     let output = BufWriter::with_capacity(MAX_ANSWERS, output);
-    // An error means that the client is gone. There is nobody to tell, and the server goes on (S9).
-    let _client_is_gone = talk(ledger, input, output).await;
+    let mut connection = Connection { ledger, input, output, time, stop };
+    // An error means that the client is gone or too slow. There is nobody to tell, and the
+    // server goes on (S9, S16).
+    let _client_is_gone = connection.talk().await;
 }
 
-async fn talk(
-    ledger: &SharedEngine,
-    mut input: BufReader<impl AsyncRead + Unpin>,
-    mut output: BufWriter<impl AsyncWrite + Unpin>,
-) -> io::Result<()> {
-    if let Some(reason) = answer_lines(ledger, &mut input, &mut output).await? {
-        output.write_all(format!("error: {reason}\n").as_bytes()).await?;
-    }
-    output.shutdown().await?;
-    // After an error the client may still be sending. If we closed with input that we did not
-    // read, the system would reset the connection, and the client could lose its answers (S10).
-    tokio::io::copy(&mut input, &mut tokio::io::sink()).await?;
-    Ok(())
+struct Connection<'a, R, W> {
+    ledger: &'a SharedEngine,
+    input: BufReader<R>,
+    output: BufWriter<W>,
+    time: Duration,
+    stop: watch::Receiver<bool>,
 }
 
-/// Answers line after line, until the input ends. If the connection must close before that,
-/// this returns the reason for the client.
-async fn answer_lines(
-    ledger: &SharedEngine,
-    input: &mut BufReader<impl AsyncRead + Unpin>,
-    output: &mut BufWriter<impl AsyncWrite + Unpin>,
-) -> io::Result<Option<String>> {
-    let (mut reader, mut line, mut number) = (LineReader::default(), Vec::new(), 0_u64);
-    loop {
-        number += 1;
-        // The next read would wait for the client, so the client gets its answers first (S3).
-        if !input.buffer().contains(&b'\n') {
-            output.flush().await?;
-        }
-        line.clear();
-        // The longest line and its `\n`. So a line that fills this without a `\n` is too long.
-        let longest = u64::from(MAX_LINE) + 1;
-        (&mut *input).take(longest).read_until(b'\n', &mut line).await?;
-        let Some(text) = line.strip_suffix(b"\n") else {
-            return Ok(match line.len() {
-                0 => None,
-                length if length > usize::from(MAX_LINE) => {
-                    Some(format!("line {number} is longer than {MAX_LINE} bytes"))
-                }
-                // The rest may be missing, so we do not apply it (S8).
-                _ => Some(format!("line {number} has no line end")),
-            });
+impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Connection<'_, R, W> {
+    async fn talk(&mut self) -> io::Result<()> {
+        let reason = self.answer_lines().await?;
+        let time = self.time;
+        let last_words = async {
+            if let Some(reason) = reason {
+                self.output.write_all(format!("error: {reason}\n").as_bytes()).await?;
+            }
+            self.output.shutdown().await
         };
-        if text.trim_ascii() == b"balances" {
-            send_balances(ledger, output).await?;
-            continue;
-        }
-        match reader.read(number, text) {
-            Err(error) => return Ok(Some(error.to_string())),
-            Ok(Line::Blank | Line::Header) => {}
-            Ok(Line::Row(row)) => {
-                let answer = match apply(ledger, row) {
-                    Ok(()) => "ok\n".to_string(),
-                    Err(skipped) => format!("line {number}: {skipped}\n"),
-                };
-                output.write_all(answer.as_bytes()).await?;
+        within(time, last_words).await?;
+        // After an error the client may still be sending. If we closed with input that we did
+        // not read, the system would reset the connection, and the client could lose its
+        // answers (S10). The time is for all of it, so sending on forever keeps no place (S17).
+        within(time, tokio::io::copy(&mut self.input, &mut tokio::io::sink())).await?;
+        Ok(())
+    }
+
+    /// Answers line after line, until the input ends or the server stops. If the connection
+    /// must close for another reason, this returns the reason for the client.
+    async fn answer_lines(&mut self) -> io::Result<Option<String>> {
+        let (mut reader, mut line, mut number) = (LineReader::default(), Vec::new(), 0_u64);
+        loop {
+            number += 1;
+            // The next read would wait for the client, so the client gets its answers first (S3).
+            if !self.input.buffer().contains(&b'\n') {
+                within(self.time, self.output.flush()).await?;
+            }
+            line.clear();
+            // The longest line and its `\n`. So a line that fills this without a `\n` is too long.
+            let longest = u64::from(MAX_LINE) + 1;
+            let mut input = (&mut self.input).take(longest);
+            let read = input.read_until(b'\n', &mut line);
+            tokio::select! {
+                // The lines that are already here come before the stop (S18).
+                biased;
+                // The time is for the whole line, so single bytes do not help (S15).
+                read = timeout(self.time, read) => {
+                    let Ok(read) = read else { return Ok(Some(no_line(self.time))) };
+                    read?;
+                }
+                () = stopped(&mut self.stop) => return Ok(None),
+            }
+            let Some(text) = line.strip_suffix(b"\n") else {
+                return Ok(match line.len() {
+                    0 => None,
+                    length if length > usize::from(MAX_LINE) => {
+                        Some(format!("line {number} is longer than {MAX_LINE} bytes"))
+                    }
+                    // The rest may be missing, so we do not apply it (S8).
+                    _ => Some(format!("line {number} has no line end")),
+                });
+            };
+            if text.trim_ascii() == b"balances" {
+                // The time is for the whole report, and not for each write (S16).
+                within(self.time, self.send_balances()).await?;
+                continue;
+            }
+            match reader.read(number, text) {
+                Err(error) => return Ok(Some(error.to_string())),
+                Ok(Line::Blank | Line::Header) => {}
+                Ok(Line::Row(row)) => {
+                    let answer = match apply(self.ledger, row) {
+                        Ok(()) => "ok\n".to_string(),
+                        Err(skipped) => format!("line {number}: {skipped}\n"),
+                    };
+                    within(self.time, self.output.write_all(answer.as_bytes())).await?;
+                }
             }
         }
+    }
+
+    async fn send_balances(&mut self) -> io::Result<()> {
+        // The copy is from one moment (S5). It lives until the client took the whole report.
+        let accounts = self.ledger.balances();
+        self.output.write_all(batch::BALANCES_HEADER.as_bytes()).await?;
+        for (client, account) in &accounts {
+            self.output.write_all(batch::balance_row(*client, account).as_bytes()).await?;
+        }
+        self.output.write_all(b"\n").await
     }
 }
 
@@ -197,17 +289,20 @@ fn apply(ledger: &SharedEngine, row: Result<Transaction, BadRow>) -> Result<(), 
     ledger.apply(transaction).map_err(skipped)
 }
 
-async fn send_balances(
-    ledger: &SharedEngine,
-    output: &mut BufWriter<impl AsyncWrite + Unpin>,
-) -> io::Result<()> {
-    // The copy is from one moment (S5). It lives until the client took the whole report.
-    let accounts = ledger.balances();
-    output.write_all(batch::BALANCES_HEADER.as_bytes()).await?;
-    for (client, account) in &accounts {
-        output.write_all(batch::balance_row(*client, account).as_bytes()).await?;
+fn no_line(time: Duration) -> String {
+    format!("no complete line for {} seconds", time.as_secs())
+}
+
+/// An error if `step` takes longer. So the connection ends like one whose client is gone.
+async fn within<T>(time: Duration, step: impl Future<Output = io::Result<T>>) -> io::Result<T> {
+    timeout(time, step).await.unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+}
+
+/// Done when the server stops. If nobody is left who could stop it, this waits forever.
+async fn stopped(stop: &mut watch::Receiver<bool>) {
+    if stop.wait_for(|stopping| *stopping).await.is_err() {
+        pending::<()>().await;
     }
-    output.write_all(b"\n").await
 }
 
 #[cfg(test)]
@@ -220,10 +315,11 @@ mod tests {
     use std::time::Instant;
 
     use tokio::io::{DuplexStream, ReadBuf, duplex};
+    use tokio::sync::oneshot;
     use tokio::task::{JoinHandle, yield_now};
-    use tokio::time::timeout;
 
     use super::*;
+    use crate::engine::ClientId;
 
     const HEADER: &str = "type,client,tx,amount\n";
     const BALANCES: &str = "client,available,held,total,locked\n";
@@ -232,19 +328,66 @@ mod tests {
         tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(test)
     }
 
-    /// Starts a server with real sockets and a limit, and returns its address.
-    async fn start(ledger: &Arc<SharedEngine>, limit: usize) -> SocketAddr {
-        start_with(ConcurrencyLimit::new(connection(Arc::clone(ledger)), limit)).await.0
+    /// A server with real sockets, as its own task.
+    struct Server {
+        address: SocketAddr,
+        /// Stops the server, like Ctrl-C.
+        stop: oneshot::Sender<()>,
+        ended: JoinHandle<Result<(), ConnectionPanicked>>,
     }
 
-    async fn start_with<S>(connections: S) -> (SocketAddr, JoinHandle<ConnectionPanicked>)
+    async fn start(ledger: &Arc<SharedEngine>, limit: usize, times: Times) -> Server {
+        let (stopping, stopped) = watch::channel(false);
+        let connection = connection(Arc::clone(ledger), times.client, stopped);
+        start_with(ConcurrencyLimit::new(connection, limit), stopping, times.stop).await
+    }
+
+    async fn start_with<S>(
+        connections: S,
+        stopping: watch::Sender<bool>,
+        stop_time: Duration,
+    ) -> Server
     where
         S: Service<TcpStream, Response = (), Error = Infallible> + Send + 'static,
         S::Future: Send + 'static,
     {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        (address, tokio::spawn(async move { accept_all(&listener, connections).await }))
+        let (stop, stop_signal) = oneshot::channel::<()>();
+        let ended = tokio::spawn(async move {
+            // A test that drops its `Server` does not stop it by that.
+            let stop = async {
+                if stop_signal.await.is_err() {
+                    pending::<()>().await;
+                }
+            };
+            serve_all(listener, connections, stop, &stopping, stop_time).await
+        });
+        Server { address, stop, ended }
+    }
+
+    /// A server whose connections panic when the client sends a byte.
+    async fn start_panicking(limit: usize) -> Server {
+        let panics = service_fn(|mut stream: TcpStream| async move {
+            stream.read_u8().await.unwrap();
+            panic!("made by the test")
+        });
+        let (stopping, stop_time) = (watch::channel(false).0, Times::default().stop);
+        start_with(ConcurrencyLimit::new(panics, limit), stopping, stop_time).await
+    }
+
+    /// The times of the program, but only `time` for the client.
+    fn short(time: u64) -> Times {
+        Times { client: Duration::from_millis(time), ..Times::default() }
+    }
+
+    /// A connection with the times of the program, in a server that never stops.
+    async fn serve(
+        ledger: &SharedEngine,
+        input: impl AsyncRead + Unpin,
+        output: impl AsyncWrite + Unpin,
+    ) {
+        super::serve(ledger, input, output, Times::default().client, watch::channel(false).1).await;
     }
 
     /// Fails the test, so that it does not hang, if `step` takes too long.
@@ -331,15 +474,19 @@ mod tests {
         }
     }
 
-    /// Starts a connection as its own task. Returns the two ends of the client.
+    /// Starts a connection as its own task, in a server that never stops. Returns the two ends
+    /// of the client.
     fn connect(
         ledger: &Arc<SharedEngine>,
         pipe: usize,
+        times: Times,
     ) -> (DuplexStream, DuplexStream, JoinHandle<()>) {
         let (to_server, input) = duplex(pipe);
         let (output, from_server) = duplex(pipe);
         let ledger = Arc::clone(ledger);
-        let server = tokio::spawn(async move { serve(&ledger, input, output).await });
+        let server = tokio::spawn(async move {
+            super::serve(&ledger, input, output, times.client, watch::channel(false).1).await;
+        });
         (to_server, from_server, server)
     }
 
@@ -398,7 +545,7 @@ mod tests {
         }
         let received = run(async {
             let (mut to_server, mut from_server, server) =
-                connect(&Arc::new(SharedEngine::default()), 1 << 20);
+                connect(&Arc::default(), 1 << 20, Times::default());
             to_server.write_all(rows.as_bytes()).await.unwrap();
             drop(to_server);
             server.await.unwrap();
@@ -562,7 +709,7 @@ mod tests {
     #[test]
     fn s5_balances_show_the_rows_of_other_connections() {
         run(async {
-            let address = start(&Arc::default(), 10).await;
+            let address = start(&Arc::default(), 10, Times::default()).await.address;
             let mut first = TcpStream::connect(address).await.unwrap();
             let mut second = TcpStream::connect(address).await.unwrap();
             exchange(&mut first, &format!("{HEADER}deposit,1,1,5\n"), "ok\n").await;
@@ -576,7 +723,7 @@ mod tests {
     #[test]
     fn s10_client_that_still_sends_after_an_error_gets_the_error() {
         run(async {
-            let address = start(&Arc::default(), 10).await;
+            let address = start(&Arc::default(), 10, Times::default()).await.address;
             let mut client = TcpStream::connect(address).await.unwrap();
             client.write_all(b"type,client,tx\n").await.unwrap();
             // Much more than the buffers of the system hold, so the server must take it.
@@ -603,7 +750,7 @@ mod tests {
     #[test]
     fn s11_full_server_serves_the_next_client_only_after_one_left() {
         run(async {
-            let address = start(&Arc::default(), 1).await;
+            let address = start(&Arc::default(), 1, Times::default()).await.address;
             let mut first = TcpStream::connect(address).await.unwrap();
             exchange(&mut first, &format!("{HEADER}deposit,1,1,5\n"), "ok\n").await;
 
@@ -662,27 +809,201 @@ mod tests {
     #[test]
     fn s13_panic_stops_the_server_while_it_waits_for_a_client() {
         run(async {
-            let panics = service_fn(|_: TcpStream| async { panic!("made by the test") });
-            let (address, server) = start_with(ConcurrencyLimit::new(panics, 10)).await;
-            let _client = TcpStream::connect(address).await.unwrap();
-            soon(server).await.unwrap();
+            let server = start_panicking(10).await;
+            let mut client = TcpStream::connect(server.address).await.unwrap();
+            client.write_all(b"x").await.unwrap();
+            assert!(soon(server.ended).await.unwrap().is_err());
         });
     }
 
     #[test]
     fn s13_panic_stops_the_server_while_it_is_full() {
         run(async {
-            let panics_later = service_fn(|mut stream: TcpStream| async move {
-                stream.read_u8().await.unwrap();
-                panic!("made by the test")
-            });
-            let (address, server) = start_with(ConcurrencyLimit::new(panics_later, 1)).await;
-            let mut client = TcpStream::connect(address).await.unwrap();
+            let server = start_panicking(1).await;
+            let mut client = TcpStream::connect(server.address).await.unwrap();
             // The only place is taken now, so the server waits for a free one.
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            assert!(!server.is_finished());
+            sleep(Duration::from_millis(100)).await;
+            assert!(!server.ended.is_finished());
             client.write_all(b"x").await.unwrap();
+            assert!(soon(server.ended).await.unwrap().is_err());
+        });
+    }
+
+    #[test]
+    fn s15_connection_without_a_complete_line_is_closed() {
+        run(async {
+            let ledger = Arc::new(SharedEngine::default());
+            let (mut to_server, mut from_server, server) = connect(&ledger, 1024, short(150));
+            let start = Instant::now();
+            let lines = format!("{HEADER}deposit,1,1,5\ndeposit,1,2");
+            to_server.write_all(lines.as_bytes()).await.unwrap();
+            // Single bytes come all the time, but never a line end.
+            let bytes = tokio::spawn(async move {
+                while to_server.write_all(b"5").await.is_ok() {
+                    sleep(Duration::from_millis(20)).await;
+                }
+            });
+            let mut answers = String::new();
+            soon(from_server.read_to_string(&mut answers)).await.unwrap();
+            assert_eq!(answers, format!("ok\nerror: {}\n", no_line(short(150).client)));
+            assert!(start.elapsed() >= Duration::from_millis(150));
+            assert!(start.elapsed() < Duration::from_secs(2));
+
+            // The half row was not applied.
+            assert_eq!(ledger.balances().len(), 1);
+            bytes.abort();
+            server.abort();
+        });
+    }
+
+    #[test]
+    fn s15_message_names_the_time() {
+        assert_eq!(no_line(Times::default().client), "no complete line for 30 seconds");
+    }
+
+    #[test]
+    fn s15_connection_with_a_line_now_and_then_stays() {
+        run(async {
+            let ledger = Arc::new(SharedEngine::default());
+            let (mut to_server, mut from_server, _server) = connect(&ledger, 1024, short(150));
+            to_server.write_all(HEADER.as_bytes()).await.unwrap();
+            let mut answer = [0; 3];
+            // Longer in all than the time for one line.
+            for tx in 1..=8 {
+                sleep(Duration::from_millis(50)).await;
+                to_server.write_all(format!("deposit,1,{tx},1\n").as_bytes()).await.unwrap();
+                soon(from_server.read_exact(&mut answer)).await.unwrap();
+                assert_eq!(&answer, b"ok\n");
+            }
+        });
+    }
+
+    #[test]
+    fn s16_client_that_takes_a_report_in_small_pieces_is_closed() {
+        let ledger = Arc::new(SharedEngine::default());
+        let deposits: String = (1..=5000).map(|n| format!("deposit,{n},{n},1\n")).collect();
+        session(&ledger, format!("{HEADER}{deposits}"));
+        let whole = session(&ledger, "balances\n").len();
+        run(async {
+            let (mut to_server, mut from_server, server) = connect(&ledger, 1024, short(200));
+            to_server.write_all(b"balances\n").await.unwrap();
+            // Every piece comes long before the time is over, but the whole report does not.
+            let start = Instant::now();
+            let (mut received, mut piece) = (0, [0; 1024]);
+            loop {
+                let length = soon(from_server.read(&mut piece)).await.unwrap();
+                if length == 0 {
+                    break;
+                }
+                received += length;
+                sleep(Duration::from_millis(20)).await;
+            }
+            assert!(received < whole, "{received} of {whole}");
+            assert!(start.elapsed() < Duration::from_secs(2));
             soon(server).await.unwrap();
+        });
+    }
+
+    #[test]
+    fn s16_client_that_takes_no_answers_is_closed() {
+        let ledger = Arc::new(SharedEngine::default());
+        run(async {
+            let (mut to_server, from_server, server) = connect(&ledger, 64, short(150));
+            let rows: String = (1..=5000).map(|n| format!("deposit,1,{n},1\n")).collect();
+            let client = tokio::spawn(async move {
+                // The server stops reading, so this ends only when the server closes.
+                let _ = to_server.write_all(format!("{HEADER}{rows}").as_bytes()).await;
+            });
+            soon(server).await.unwrap();
+            soon(client).await.unwrap();
+            drop(from_server);
+        });
+        assert!(ledger.balances().len() == 1);
+    }
+
+    #[test]
+    fn s17_reading_after_an_error_ends_after_its_time() {
+        run(async {
+            let ledger = Arc::new(SharedEngine::default());
+            let (mut to_server, mut from_server, server) = connect(&ledger, 1024, short(150));
+            let start = Instant::now();
+            to_server.write_all(b"type,client,tx\n").await.unwrap();
+            // The client sends on, and never closes.
+            let rows = tokio::spawn(async move {
+                while to_server.write_all(b"deposit,1,1,5\n").await.is_ok() {
+                    sleep(Duration::from_millis(20)).await;
+                }
+            });
+            let mut answers = String::new();
+            soon(from_server.read_to_string(&mut answers)).await.unwrap();
+            assert_eq!(answers, "error: column `amount` is missing\n");
+            soon(server).await.unwrap();
+            assert!(start.elapsed() >= Duration::from_millis(150));
+            assert!(start.elapsed() < Duration::from_secs(2));
+            soon(rows).await.unwrap();
+        });
+    }
+
+    #[test]
+    fn s18_stop_answers_the_lines_that_are_there_and_closes() {
+        run(async {
+            let ledger = Arc::new(SharedEngine::default());
+            let server = start(&ledger, 10, Times::default()).await;
+            let mut busy = TcpStream::connect(server.address).await.unwrap();
+            let mut idle = TcpStream::connect(server.address).await.unwrap();
+            exchange(&mut busy, &format!("{HEADER}deposit,1,1,5\n"), "ok\n").await;
+            exchange(&mut idle, &format!("{HEADER}deposit,2,2,5\n"), "ok\n").await;
+            // Two complete lines and half a line are on the way when the stop comes.
+            busy.write_all(b"deposit,1,3,5\ndeposit,1,4,5\ndeposit,1,5").await.unwrap();
+            sleep(Duration::from_millis(100)).await;
+            server.stop.send(()).unwrap();
+
+            let (mut busy_answers, mut idle_answers) = (String::new(), String::new());
+            soon(busy.read_to_string(&mut busy_answers)).await.unwrap();
+            soon(idle.read_to_string(&mut idle_answers)).await.unwrap();
+            assert_eq!((busy_answers.as_str(), idle_answers.as_str()), ("ok\nok\n", ""));
+            // Nobody new gets in.
+            assert!(TcpStream::connect(server.address).await.is_err());
+
+            drop((busy, idle));
+            assert!(soon(server.ended).await.unwrap().is_ok());
+            let total = |client: u16| {
+                let balances = ledger.balances();
+                let account = balances.iter().find(|(id, _)| *id == ClientId(client)).unwrap();
+                account.1.total().to_string()
+            };
+            assert_eq!((total(1), total(2)), ("15.0000".to_string(), "5.0000".to_string()));
+        });
+    }
+
+    #[test]
+    fn s19_connection_that_stays_open_is_cut() {
+        run(async {
+            let times = Times { stop: Duration::from_millis(300), ..Times::default() };
+            let server = start(&Arc::default(), 10, times).await;
+            let mut client = TcpStream::connect(server.address).await.unwrap();
+            exchange(&mut client, &format!("{HEADER}deposit,1,1,5\n"), "ok\n").await;
+
+            let start = Instant::now();
+            server.stop.send(()).unwrap();
+            // The client does not close, also not when the server has closed its side.
+            assert!(soon(server.ended).await.unwrap().is_ok());
+            assert!(start.elapsed() >= Duration::from_millis(300));
+            assert!(start.elapsed() < Duration::from_secs(3));
+        });
+    }
+
+    #[test]
+    fn s19_panic_after_the_stop_is_still_an_error() {
+        run(async {
+            let server = start_panicking(10).await;
+            let mut client = TcpStream::connect(server.address).await.unwrap();
+            sleep(Duration::from_millis(100)).await;
+            server.stop.send(()).unwrap();
+            sleep(Duration::from_millis(100)).await;
+            assert!(!server.ended.is_finished());
+            client.write_all(b"x").await.unwrap();
+            assert!(soon(server.ended).await.unwrap().is_err());
         });
     }
 }

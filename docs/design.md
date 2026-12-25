@@ -258,6 +258,12 @@ If the client is gone, so that reading or sending fails, the connection just end
 | S9 | If reading or sending fails, the connection ends without a report. The rows before it stay applied. |
 | S10 | After an `error:` line the server sends nothing more. It reads what the client still sends, throws it away, and closes when the client closes. |
 
+| S15 | A connection that sends no complete line for 30 seconds gets `error: no complete line for 30 seconds` and closes. Single bytes do not count. |
+| S16 | Everything that waits for the client must be taken within 30 seconds, or the connection closes without a message. A `balances` report counts as one piece, however many writes it needs. |
+| S17 | All the reading after an error (S10) together takes at most 30 seconds. |
+
+The 30 seconds of S16 are for the whole piece and not for each write. Otherwise a client could take a few KB every 29 seconds, and keep its place and the copy of the accounts for hours. So a client must take a full report of about 2 MB in 30 seconds.
+
 S10 is there because a client may still be sending when the error comes. If the server closed at once with unread input, the system would reset the connection, and the client could lose the answers that were already on the way.
 
 ### S: the server as a whole
@@ -268,6 +274,10 @@ S10 is there because a client may still be sending when the error comes. If the 
 | S12 | If accepting fails, for example with too many open files, the server waits 100 ms and tries again. It does not stop. Only the first failure in a row gets a line on stderr. |
 | S13 | If a connection panics, the server stops, also while it waits for a free place or for a new client. The exit code is 1. |
 | S14 | The program takes exactly one argument, the address to listen on: `payments-server 127.0.0.1:7878`. With anything else it prints the usage, and the exit code is 1. When it listens, it prints `listening on` and the real address to stdout, so port 0 can be used. |
+| S18 | On Ctrl-C the server accepts nobody new. Every connection applies the complete lines that it already has, sends the answers and closes, as if its input had ended. When all are closed, the exit code is 0. |
+| S19 | Connections that are still open 5 seconds after Ctrl-C are cut. If a connection panics in that time, the exit code is still 1. |
+
+The times are in one small struct, `Times`, so that the tests can use short ones.
 
 ### The server as a whole
 
@@ -329,7 +339,7 @@ loom cannot see the first one. With the ID part first, every answer is still rig
 | Module | Main types | Job |
 |---|---|---|
 | `engine/shared.rs` | `SharedEngine` | The ledger behind locks. Only the standard library. |
-| `server.rs` | `listen`, `serve`, `ConnectionPanicked` | One connection, and the listener. Only with the feature `server`. |
+| `server.rs` | `listen`, `Times`, `ConnectionPanicked` | One connection, and the listener. Only with the feature `server`. |
 | `bin/payments-server.rs` | | The address and the exit code. Only with the feature `server`. |
 
 ### How we know the locks are right
