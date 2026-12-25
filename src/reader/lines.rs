@@ -1,10 +1,16 @@
 use std::collections::VecDeque;
-use std::mem;
 
 use csv::ByteRecord;
 
 use super::{BadRow, Columns, ReadError, RowRead, csv_reader, read_row};
 use crate::engine::Transaction;
+
+const MARK: &[u8] = b"\xef\xbb\xbf";
+
+/// `line` without its byte order mark, if it is the first line of the stream (P14).
+pub fn without_mark(number: u64, line: &[u8]) -> &[u8] {
+    if number == 1 { line.strip_prefix(MARK).unwrap_or(line) } else { line }
+}
 
 /// What one line was.
 pub enum Line {
@@ -23,7 +29,6 @@ pub struct LineReader {
     record: ByteRecord,
     /// `None` until the header was read.
     columns: Option<Columns>,
-    started: bool,
 }
 
 impl Default for LineReader {
@@ -33,17 +38,15 @@ impl Default for LineReader {
         let mut csv = csv_reader(VecDeque::from(*b"-\n"));
         let mut record = ByteRecord::new();
         csv.read_byte_record(&mut record).expect("a row in memory can be read");
-        LineReader { csv, record, columns: None, started: false }
+        LineReader { csv, record, columns: None }
     }
 }
 
 impl LineReader {
-    /// `line` is one complete line without its `\n`. `number` is only used in the error. After
-    /// an error, the stream must not be read further.
+    /// `line` is one complete line without its `\n`, and `number` counts the lines of the stream
+    /// from 1. After an error, the stream must not be read further.
     pub fn read(&mut self, number: u64, line: &[u8]) -> Result<Line, ReadError> {
-        let is_first = !mem::replace(&mut self.started, true);
-        let mark = if is_first { line.strip_prefix(b"\xef\xbb\xbf".as_slice()) } else { None };
-        let line = mark.unwrap_or(line);
+        let line = without_mark(number, line);
         // The library skips an empty line and waits for the next one, which is not there yet.
         if line.is_empty() {
             return Ok(Line::Blank);

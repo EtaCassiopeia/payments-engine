@@ -12,7 +12,7 @@ use tokio::time::timeout;
 
 use crate::batch::{self, Skipped};
 use crate::engine::{SharedEngine, Transaction};
-use crate::reader::{BadRow, Line, LineReader};
+use crate::reader::{BadRow, Line, LineReader, without_mark};
 
 /// Without the `\n`.
 const MAX_LINE: u16 = 1024;
@@ -99,7 +99,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Connection<'_, R, W> {
                     _ => Some(format!("line {number} has no line end")),
                 });
             };
-            if text.trim_ascii() == b"balances" {
+            // The reader removes the mark of a first line itself, so it gets `text` as it is.
+            if without_mark(number, text).trim_ascii() == b"balances" {
                 // The time is for the whole report, and not for each write (S16).
                 within(self.time, self.send_balances()).await?;
                 continue;

@@ -269,7 +269,7 @@ If the client is gone, so that reading or sending fails, the connection just end
 | S2 | Every row gets exactly one answer, in the order of the rows: `ok`, or the text of E1. The header and blank lines get none. |
 | S3 | Answers are sent when no other complete line is waiting, when 8 KiB are collected, and before the connection closes. |
 | S4 | While the client does not take its answers, the server reads no more of its lines. |
-| S5 | `balances` is answered at any time, with the output of I7 and I8 from one moment, then one empty line. |
+| S5 | `balances` is answered at any time, with the output of I7 and I8 from one moment, then one empty line. On the first line of a connection, a byte order mark before it is ignored, as before a header (P14). |
 | S6 | A fault in the header or a line break inside a field is sent as `error:` with the text of E3. Then this connection closes, and no other. The rows before it stay applied. |
 | S7 | A line of more than 1024 bytes, not counting its `\n`, is answered with an error and closes the connection. |
 | S8 | A last line without a line end is answered with an error and is not applied. |

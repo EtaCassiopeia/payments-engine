@@ -511,6 +511,21 @@ mod tests {
     }
 
     #[test]
+    fn s5_balances_on_the_first_line_may_have_a_byte_order_mark() {
+        let ledger = SharedEngine::default();
+        assert_eq!(session(&ledger, "\u{feff}balances\n"), format!("{BALANCES}\n"));
+        let answers = session(&ledger, format!("\u{feff} balances\n{HEADER}deposit,1,1,5\n"));
+        assert_eq!(answers, format!("{BALANCES}\nok\n"));
+    }
+
+    #[test]
+    fn p14_mark_after_balances_is_not_at_the_start() {
+        let ledger = SharedEngine::default();
+        let answers = session(&ledger, format!("balances\n\u{feff}{HEADER}deposit,1,1,5\n"));
+        assert_eq!(answers, format!("{BALANCES}\nerror: column `type` is missing\n"));
+    }
+
+    #[test]
     fn s6_header_fault_closes_the_connection() {
         let ledger = SharedEngine::default();
         let answers = session(&ledger, "type,client,tx\ndeposit,1,1,5\n");

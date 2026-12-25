@@ -8,7 +8,7 @@ use crate::engine::{ClaimStep, ClientId, ParseAmountError, Transaction, TxId};
 
 mod lines;
 
-pub use lines::{Line, LineReader};
+pub use lines::{Line, LineReader, without_mark};
 
 /// Why a row was skipped.
 #[derive(Debug, Eq, Error, PartialEq)]
