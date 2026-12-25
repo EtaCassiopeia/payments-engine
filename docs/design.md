@@ -1,6 +1,6 @@
 # Rules and design
 
-What the program does, and how it is built. The reasons are in [decisions.md](decisions.md).
+What the program does, and how it is built. The reasons are in [decisions.md](decisions.md). The first part is the file command. The bonus server has its own part, [Server](#server).
 
 Every rule has an ID, and its tests are named after it, like `r1_short_description`.
 Balances are written as available / held / total.
@@ -211,6 +211,24 @@ A bonus, built in task 11. The file command above does not change. The rules of 
 
 A second program, `payments-server <address>`, listens on TCP. All connections share one ledger in memory. A connection is a stream of lines like a file, and the P rules hold for it, with the exceptions below.
 
+```mermaid
+flowchart LR
+    c1[client] <-->|lines and answers| t1
+    c2[client] <-->|lines and answers| t2
+    subgraph server [payments-server]
+        listener[listener, at most 1000 connections] -->|starts one task for each client| t1[connection 1]
+        listener --> t2[connection 2]
+        t1 -->|Transaction| ledger
+        t2 -->|Transaction| ledger
+        subgraph ledger [SharedEngine]
+            accounts[65,536 accounts, one lock each]
+            ids[used IDs in 64 parts, one lock each]
+        end
+    end
+```
+
+Each connection has its own `LineReader`, which turns a line into a `Transaction` with the code of the file reader. Only the ledger is shared.
+
 ### Lines and answers
 
 | The client sends | The server answers |
@@ -302,6 +320,30 @@ The times are in one small struct, `Times`, so that the tests can use short ones
 | deposit, withdrawal | the account of its client, then the map of its ID |
 | claim | the account of the client it names, then the map of the ID |
 | `balances` | every account, by rising client ID, and no map |
+
+Here client 1 is busy. The second row for it waits, but it holds no ID part. So the row for client 2 goes on, although its ID is in the same part:
+
+```mermaid
+sequenceDiagram
+    participant A as Row 1, client 1
+    participant B as Row 2, client 1
+    participant C as Row 3, client 2
+    participant L as Accounts
+    participant I as ID part 5
+    A->>L: lock account 1
+    B->>L: lock account 1
+    Note over B: waits
+    C->>L: lock account 2
+    C->>I: lock
+    Note over C: applies the row
+    C->>I: unlock
+    C->>L: unlock account 2
+    A->>I: lock
+    Note over A: applies the row
+    A->>I: unlock
+    A->>L: unlock account 1
+    L-->>B: has account 1 now
+```
 
 - A row holds both locks until it is done. So no other row can see a used ID without its deposit, or a state without its money.
 - A row that waits for an account holds nothing. So a busy client makes only its own rows wait.
