@@ -6,6 +6,10 @@ use thiserror::Error;
 
 use crate::engine::{ClaimStep, ClientId, ParseAmountError, Transaction, TxId};
 
+mod lines;
+
+pub use lines::{Line, LineReader};
+
 /// Why a row was skipped.
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum BadRow {
@@ -63,13 +67,8 @@ impl<R: Read> TransactionReader<R> {
         // byte more than the mark.
         let mut start = Vec::new();
         input.by_ref().take(4).read_to_end(&mut start).map_err(csv::Error::from)?;
-        // We check the header and the number of fields ourselves, because our rules are different.
         // The `\n` at the end gives the last row a line end too, which `next_row` needs.
-        let mut csv = csv::ReaderBuilder::new()
-            .has_headers(false)
-            .flexible(true)
-            .terminator(Terminator::Any(b'\n'))
-            .from_reader(Cursor::new(start).chain(input).chain(b"\n".as_slice()));
+        let mut csv = csv_reader(Cursor::new(start).chain(input).chain(b"\n".as_slice()));
         let mut record = ByteRecord::new();
         let columns = match next_row(&mut csv, &mut record)? {
             Some(_) => Some(Columns::find(&record)?),
@@ -97,6 +96,16 @@ impl<R: Read> Iterator for TransactionReader<R> {
     }
 }
 
+/// We check the header and the number of fields ourselves, because our rules are different. Only
+/// `\n` ends a row (D15).
+fn csv_reader<R: Read>(input: R) -> csv::Reader<R> {
+    csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .terminator(Terminator::Any(b'\n'))
+        .from_reader(input)
+}
+
 /// Reads the next row that is not blank, and returns its line.
 fn next_row<R: Read>(
     csv: &mut csv::Reader<R>,
@@ -104,19 +113,39 @@ fn next_row<R: Read>(
 ) -> Result<Option<u64>, ReadError> {
     loop {
         let start = csv.position().line();
-        if !csv.read_byte_record(record)? {
-            return Ok(None);
-        }
-        // An open quote hides the rows after it, and the library does not report that.
-        if has_line_break(record) {
-            return Err(ReadError::LineBreak(start));
-        }
-        let blank = record.len() == 1 && record.iter().all(|field| field.trim_ascii().is_empty());
-        if !blank {
+        match read_row(csv, record)? {
+            RowRead::End => return Ok(None),
+            RowRead::LineBreak => return Err(ReadError::LineBreak(start)),
+            RowRead::Blank => {}
             // The reader is behind the `\n` of this row, so it is already on the next line.
-            return Ok(Some(csv.position().line() - 1));
+            RowRead::Row => return Ok(Some(csv.position().line() - 1)),
         }
     }
+}
+
+enum RowRead {
+    /// The input has no more rows.
+    End,
+    /// A field contains a line break (P11).
+    LineBreak,
+    Blank,
+    Row,
+}
+
+/// Reads exactly one row into `record`.
+fn read_row<R: Read>(
+    csv: &mut csv::Reader<R>,
+    record: &mut ByteRecord,
+) -> Result<RowRead, csv::Error> {
+    if !csv.read_byte_record(record)? {
+        return Ok(RowRead::End);
+    }
+    // An open quote hides the rows after it, and the library does not report that.
+    if has_line_break(record) {
+        return Ok(RowRead::LineBreak);
+    }
+    let blank = record.len() == 1 && record.iter().all(|field| field.trim_ascii().is_empty());
+    Ok(if blank { RowRead::Blank } else { RowRead::Row })
 }
 
 fn has_line_break(record: &ByteRecord) -> bool {

@@ -1,8 +1,8 @@
 //! Random amounts and random files.
 
 use payments_engine::batch::{self, BatchError};
-use payments_engine::engine::{Amount, ParseAmountError};
-use payments_engine::reader::TransactionReader;
+use payments_engine::engine::{Amount, ParseAmountError, Transaction};
+use payments_engine::reader::{BadRow, Line, LineReader, Row, TransactionReader};
 use proptest::prelude::*;
 use proptest::sample::select;
 
@@ -142,4 +142,133 @@ proptest! {
             }
         }
     }
+
+    #[test]
+    fn line_reader_reads_like_the_file_reader(file in odd_file()) {
+        let (file_rows, file_stop) = through_file_reader(&file);
+        let (line_rows, line_stop) = through_line_reader(&file);
+        prop_assert_eq!(line_rows, file_rows);
+        // After empty lines, the file reader names the first of them for a line break, and the
+        // line reader the line itself.
+        let line_break = |stop: &Option<String>| {
+            let number = stop.as_ref()?.strip_prefix(LINE_BREAK)?.parse::<u64>().ok();
+            Some(number.expect("the message ends with the line"))
+        };
+        match (line_break(&file_stop), line_break(&line_stop)) {
+            (Some(file_line), Some(line)) => prop_assert!(file_line <= line),
+            (None, None) | (Some(_), None) | (None, Some(_)) => {
+                prop_assert_eq!(line_stop, file_stop);
+            }
+        }
+    }
+}
+
+const LINE_BREAK: &str = "line break inside a field, at or after line ";
+
+/// Every row with its line, and the message if the reader stopped.
+type Read = (Vec<(u64, Result<Transaction, BadRow>)>, Option<String>);
+
+fn through_file_reader(file: &[u8]) -> Read {
+    let mut rows = Vec::new();
+    let reader = match TransactionReader::new(file) {
+        Ok(reader) => reader,
+        Err(error) => return (rows, Some(error.to_string())),
+    };
+    for row in reader {
+        match row {
+            Ok(Row { line, result }) => rows.push((line, result)),
+            Err(error) => return (rows, Some(error.to_string())),
+        }
+    }
+    (rows, None)
+}
+
+/// One call for every line. A last line without a line end is read too, as in a file.
+fn through_line_reader(file: &[u8]) -> Read {
+    let (mut reader, mut rows) = (LineReader::default(), Vec::new());
+    for (number, line) in (1..).zip(file.split(|byte| *byte == b'\n')) {
+        match reader.read(number, line) {
+            Ok(Line::Blank | Line::Header) => {}
+            Ok(Line::Row(result)) => rows.push((number, result)),
+            Err(error) => return (rows, Some(error.to_string())),
+        }
+    }
+    (rows, None)
+}
+
+/// What the line reader found, after a check that the file reader found exactly the same.
+fn in_both_readers(file: impl AsRef<[u8]>) -> Read {
+    let found = through_line_reader(file.as_ref());
+    assert_eq!(found, through_file_reader(file.as_ref()));
+    found
+}
+
+/// The lines of the rows that were read, and of those that were bad.
+fn lines(file: impl AsRef<[u8]>) -> (Vec<u64>, Vec<u64>) {
+    let (rows, stop) = in_both_readers(file);
+    assert_eq!(stop, None);
+    let of = |good: bool| {
+        rows.iter().filter(|(_, result)| result.is_ok() == good).map(|(line, _)| *line).collect()
+    };
+    (of(true), of(false))
+}
+
+#[test]
+fn p13_line_reader_counts_lines_like_the_file_reader() {
+    let file = "\n \ntype,client,tx,amount\r\n\ndeposit,1,1,5\r\n\" \"\n\t\nDeposit,1,2,5\n\
+                dispute,1,1\nwithdrawal,1,3,2";
+    assert_eq!(lines(file), (vec![5, 9, 10], vec![8]));
+}
+
+#[test]
+fn p1_line_reader_takes_the_first_line_that_is_not_blank_as_header() {
+    assert_eq!(lines("\n\n \namount,tx,client,type\n5,1,2,deposit\n"), (vec![5], vec![]));
+    assert_eq!(lines("\n\n"), (vec![], vec![]));
+    assert_eq!(lines(""), (vec![], vec![]));
+}
+
+#[test]
+fn p10_line_reader_reports_invalid_utf8() {
+    let (rows, stop) = in_both_readers(b"type,client,tx,amount\ndeposit,1,1,\xff\n");
+    assert_eq!(rows, [(2, Err(BadRow::Encoding))]);
+    assert_eq!(stop, None);
+}
+
+#[test]
+fn p11_line_reader_stops_at_an_open_quote() {
+    let file = "type,client,tx,amount\ndeposit,1,1,5\ndeposit,1,2,\"5\ndeposit,1,3,5\n";
+    let (rows, stop) = in_both_readers(file);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(stop, Some(format!("{LINE_BREAK}3")));
+
+    let (_, stop) = in_both_readers("type,client,tx,amount\ndeposit,1,1\r,5\n");
+    assert_eq!(stop, Some(format!("{LINE_BREAK}2")));
+}
+
+#[test]
+fn p11_line_reader_names_the_line_of_the_open_quote() {
+    let file = b"type,client,tx,amount\n\n\ndeposit,1,2,\"5\n";
+    assert_eq!(through_file_reader(file).1, Some(format!("{LINE_BREAK}2")));
+    assert_eq!(through_line_reader(file).1, Some(format!("{LINE_BREAK}4")));
+}
+
+#[test]
+fn p14_line_reader_ignores_a_mark_only_at_the_very_start() {
+    let header = "type,client,tx,amount\n";
+    assert_eq!(lines(format!("\u{feff}{header}deposit,1,1,5\n")), (vec![2], vec![]));
+    assert_eq!(lines(format!("\u{feff}\n{header}deposit,1,1,5\n")), (vec![3], vec![]));
+    assert_eq!(lines(format!("{header}\u{feff}deposit,1,1,5\n")), (vec![], vec![2]));
+
+    for file in [format!("\n\u{feff}{header}"), format!("\u{feff}\u{feff}{header}")] {
+        let (_, stop) = in_both_readers(&file);
+        assert_eq!(stop.as_deref(), Some("column `type` is missing"), "{file:?}");
+    }
+}
+
+#[test]
+fn e3_line_reader_stops_at_a_wrong_header() {
+    let (_, stop) = in_both_readers("type,client,tx\ndispute,1,1\n");
+    assert_eq!(stop.as_deref(), Some("column `amount` is missing"));
+    let (_, stop) = in_both_readers(b"type,client,tx,amount,\xff\n");
+    assert_eq!(stop.as_deref(), Some("header is not valid UTF-8"));
 }

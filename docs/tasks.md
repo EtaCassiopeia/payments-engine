@@ -163,10 +163,10 @@ The file command must give exactly the same output after every part. A new rule 
 - **Files:** `Cargo.toml`, `Cargo.lock`, `src/engine/shared.rs`, `docs/design.md`
 - **Done when:** the tests pass, and each one fails when we break the code like the model in 11.3.
 
-### [ ] 11.7 Single lines
+### [x] 11.7 Single lines
 - **Goal:** read one complete line with the rules of the file reader.
 - **Rules:** the P rules, unchanged
-- **Files:** `src/reader.rs`
+- **Files:** `src/reader.rs`, `src/reader/lines.rs`, `tests/input.rs`
 - **Done when:** the same lines give the same result through both readers, also with an open quote, `\r\n`, a byte order mark and invalid UTF-8.
 
 ### [ ] 11.8 One connection

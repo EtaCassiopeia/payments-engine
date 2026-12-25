@@ -197,6 +197,7 @@ flowchart LR
 | `engine/deposit.rs` | `Deposit`, `DepositState` | The claim steps: one function with one match on state and step. It moves the money and returns the next state, or the reason. |
 | `engine/ledger.rs` | `Engine` | Accounts and used IDs. Runs the checks in the right order. |
 | `reader.rs` | `TransactionReader`, `Row`, `BadRow`, `ReadError` | From CSV to transactions. |
+| `reader/lines.rs` | `LineReader`, `Line` | The same for a stream, one line at a time, with the code of `reader.rs`. |
 | `batch.rs` | `BatchError` | One run: read, apply, report, and print the balances at the end. |
 | `main.rs` | | The argument, the file and the exit code. |
 
