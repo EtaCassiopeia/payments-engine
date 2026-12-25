@@ -4,16 +4,24 @@ version = "0.1.0"
 edition = "2024"
 # The full version, because CI installs exactly this one.
 rust-version = "1.85.0"
+default-run = "payments-engine"
 
 [dependencies]
 csv = "1"
 thiserror = "2"
 # Only for the server (D30). Never a dev-dependency: the loom tests set `--cfg loom` for every
 # package, and `tokio` does not build with it.
-tokio = { version = "1", optional = true, features = ["io-util", "rt"] }
+tokio = { version = "1", optional = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+tower = { version = "0.5", optional = true, default-features = false, features = ["limit", "util"] }
 
 [features]
-server = ["dep:tokio"]
+server = ["dep:tokio", "dep:tower"]
+
+# The file command stays the one that a plain `cargo run` starts.
+[[bin]]
+name = "payments-server"
+path = "src/bin/payments-server.rs"
+required-features = ["server"]
 
 [dev-dependencies]
 # The other features are for tests that crash or hang, and need 18 more packages.

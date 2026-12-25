@@ -256,6 +256,18 @@ If the client is gone, so that reading or sending fails, the connection just end
 | S7 | A line of more than 1024 bytes, not counting its `\n`, is answered with an error and closes the connection. |
 | S8 | A last line without a line end is answered with an error and is not applied. |
 | S9 | If reading or sending fails, the connection ends without a report. The rows before it stay applied. |
+| S10 | After an `error:` line the server sends nothing more. It reads what the client still sends, throws it away, and closes when the client closes. |
+
+S10 is there because a client may still be sending when the error comes. If the server closed at once with unread input, the system would reset the connection, and the client could lose the answers that were already on the way.
+
+### S: the server as a whole
+
+| ID | Rule |
+|---|---|
+| S11 | At most 1000 connections are served at a time. While the server is full, it accepts no new one. |
+| S12 | If accepting fails, for example with too many open files, the server waits 100 ms and tries again. It does not stop. Only the first failure in a row gets a line on stderr. |
+| S13 | If a connection panics, the server stops, also while it waits for a free place or for a new client. The exit code is 1. |
+| S14 | The program takes exactly one argument, the address to listen on: `payments-server 127.0.0.1:7878`. With anything else it prints the usage, and the exit code is 1. When it listens, it prints `listening on` and the real address to stdout, so port 0 can be used. |
 
 ### The server as a whole
 
@@ -317,7 +329,7 @@ loom cannot see the first one. With the ID part first, every answer is still rig
 | Module | Main types | Job |
 |---|---|---|
 | `engine/shared.rs` | `SharedEngine` | The ledger behind locks. Only the standard library. |
-| `server.rs` | | One connection, and the listener. Only with the feature `server`. |
+| `server.rs` | `listen`, `serve`, `ConnectionPanicked` | One connection, and the listener. Only with the feature `server`. |
 | `bin/payments-server.rs` | | The address and the exit code. Only with the feature `server`. |
 
 ### How we know the locks are right

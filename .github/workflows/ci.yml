@@ -50,4 +50,5 @@ jobs:
           rustup default stable
           cargo install --locked kani-verifier --version 0.69.0
           cargo kani setup
-      - run: cargo kani
+      # Without `--lib`, Kani also wants the server program, which needs a feature.
+      - run: cargo kani --lib

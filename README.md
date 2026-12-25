@@ -58,7 +58,7 @@ Two more tools are optional and must be installed first. Kani proves the money a
 ```sh
 cargo install --locked kani-verifier --version 0.69.0
 cargo kani setup
-cargo kani
+cargo kani --lib
 
 cargo install --locked cargo-mutants --version 27.1.0
 cargo mutants
