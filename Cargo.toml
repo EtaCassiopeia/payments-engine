@@ -8,6 +8,12 @@ rust-version = "1.85.0"
 [dependencies]
 csv = "1"
 thiserror = "2"
+# Only for the server (D30). Never a dev-dependency: the loom tests set `--cfg loom` for every
+# package, and `tokio` does not build with it.
+tokio = { version = "1", optional = true, features = ["io-util", "rt"] }
+
+[features]
+server = ["dep:tokio"]
 
 [dev-dependencies]
 # The other features are for tests that crash or hang, and need 18 more packages.

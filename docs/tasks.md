@@ -169,11 +169,11 @@ The file command must give exactly the same output after every part. A new rule 
 - **Files:** `src/reader.rs`, `src/reader/lines.rs`, `tests/input.rs`
 - **Done when:** the same lines give the same result through both readers, also with an open quote, `\r\n`, a byte order mark and invalid UTF-8.
 
-### [ ] 11.8 One connection
-- **Goal:** lines in, answers out, over any stream. Add `tokio` and `tower` behind the feature `server`.
-- **Rules:** new S rules for the header, the answers and when they are sent, `balances`, the stop error, the long line and the line without an end
-- **Files:** `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/server.rs`, `src/batch.rs`, `docs/design.md`
-- **Done when:** a test sends many rows in one write and gets every answer in order. Without the feature, `cargo tree` shows only `csv` and `thiserror`.
+### [x] 11.8 One connection
+- **Goal:** lines in, answers out, over any stream. Add `tokio` behind the feature `server`. `tower` comes in 11.9, where it is first used.
+- **Rules:** S1 to S9
+- **Files:** `Cargo.toml`, `Cargo.lock`, `src/lib.rs`, `src/server.rs`, `src/batch.rs`, `docs/design.md`, `docs/decisions.md`
+- **Done when:** a test sends many rows in one write and gets every answer in order. Another sends many `balances` and does not read, and the server stops reading. Without the feature, `cargo tree` shows only `csv` and `thiserror`.
 
 ### [ ] 11.9 The listener and the program
 - **Goal:** accept connections with a limit of 1000, and the second program.
@@ -187,6 +187,7 @@ The file command must give exactly the same output after every part. A new rule 
 - **Rules:** new S rules for the timeout and the stop
 - **Files:** `Cargo.toml`, `src/server.rs`, `src/bin/payments-server.rs`, `docs/design.md`
 - **Done when:** tests with short times show both timeouts, and a stop that sends the open answers and ends within its limit.
+- **Careful:** the time for sending covers everything that is waiting to be sent, also a whole `balances` report, and not each write alone. Otherwise a client can take a few KB every 29 seconds, and keep its place and the copy of the accounts for hours. Add a test for exactly that client.
 
 ### [ ] 11.11 Measure against one lock
 - **Goal:** compare `SharedEngine` with one lock around `Engine`, with 1, 100 and 1000 connections.

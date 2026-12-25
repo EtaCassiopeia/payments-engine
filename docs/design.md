@@ -222,7 +222,8 @@ A second program, `payments-server <address>`, listens on TCP. All connections s
 | `balances`, at any time, also before the header | the output as in I7 and I8, then one empty line |
 
 - Answers come in the order of the rows.
-- The server collects answers. It sends them when no other complete line is waiting in what it has already read, and before it closes. Half a line does not count. So a client that sends many rows at once must read while it sends.
+- The server collects answers. It sends them when no other complete line is waiting in what it has already read, when 8 KiB of them are collected, and before it closes. Half a line does not count.
+- While a client does not take its answers, the server reads no more of its lines. So the answers of one connection never need more than those 8 KiB, also for many `balances` at once, and a client that sends many rows at once must read while it sends.
 - `balances` shows every account as it was at one single moment.
 - Line numbers count every line of the connection, also the header, blank lines and `balances` (P13).
 
@@ -233,12 +234,28 @@ The server sends `error:` with the reason, and closes this connection only. Rows
 | Cause | Message |
 |---|---|
 | a fault in the header, or a line break inside a field (E3, P11) | `error:` and the text of E3 |
-| a line of more than 1024 bytes, not counting its line end | `error: line 9 is longer than 1024 bytes` |
+| a line of more than 1024 bytes, not counting its `\n` | `error: line 9 is longer than 1024 bytes` |
 | the input ends in a line without a line end | `error: line 9 has no line end` |
 | no complete line for 30 seconds, also if single bytes arrive | `error: no complete line for 30 seconds` |
 | the client does not take its answers for 30 seconds | none, because it could not be sent |
 
 The line without a line end is not applied. This is stricter than P13: a connection that breaks can cut an amount short, and then `5` looks like a whole amount although `50` was sent.
+
+If the client is gone, so that reading or sending fails, the connection just ends. That is no error of the server, and nothing is reported.
+
+### S: one connection
+
+| ID | Rule |
+|---|---|
+| S1 | Each connection has its own header and its own line numbers. The header is the first line that is not blank and not `balances`. |
+| S2 | Every row gets exactly one answer, in the order of the rows: `ok`, or the text of E1. The header and blank lines get none. |
+| S3 | Answers are sent when no other complete line is waiting, when 8 KiB are collected, and before the connection closes. |
+| S4 | While the client does not take its answers, the server reads no more of its lines. |
+| S5 | `balances` is answered at any time, with the output of I7 and I8 from one moment, then one empty line. |
+| S6 | A fault in the header or a line break inside a field is sent as `error:` with the text of E3. Then this connection closes, and no other. The rows before it stay applied. |
+| S7 | A line of more than 1024 bytes, not counting its `\n`, is answered with an error and closes the connection. |
+| S8 | A last line without a line end is answered with an error and is not applied. |
+| S9 | If reading or sending fails, the connection ends without a report. The rows before it stay applied. |
 
 ### The server as a whole
 
@@ -267,6 +284,7 @@ The line without a line end is not applied. This is stricter than P13: a connect
 - A row that waits for an account holds nothing. So a busy client makes only its own rows wait.
 - A claim with the wrong client is ignored under the account that it names. It never touches the account of the deposit (R7).
 - `balances` holds all accounts together, copies them and lets go. The text is made afterwards.
+- A limit: the copy lives until its report is sent, and with all 65,536 clients it is about 2 MB. So 1000 connections that ask at once and read slowly need about 2 GB. The time limit for sending ends this, if it covers the whole report.
 
 ### L: rows at the same time
 

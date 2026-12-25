@@ -2,7 +2,7 @@ use std::io::{self, BufWriter, Read, Write};
 
 use thiserror::Error;
 
-use crate::engine::{ClientId, Engine, Rejection, Transaction};
+use crate::engine::{Account, ClientId, Engine, Rejection, Transaction};
 use crate::reader::{BadRow, ReadError, Row, TransactionReader};
 
 #[derive(Debug, Error)]
@@ -40,7 +40,7 @@ pub fn run(
 
 /// Why a row changed no balance.
 #[derive(Debug, Error)]
-enum Skipped {
+pub(crate) enum Skipped {
     #[error("bad row: {0}")]
     BadRow(#[from] BadRow),
     #[error("refused: {0}")]
@@ -49,21 +49,35 @@ enum Skipped {
     Ignored(Rejection),
 }
 
+impl Skipped {
+    /// What it is called when the engine does not apply this row.
+    pub(crate) fn by_engine(transaction: &Transaction) -> fn(Rejection) -> Skipped {
+        match transaction {
+            Transaction::Deposit { .. } | Transaction::Withdrawal { .. } => Skipped::Refused,
+            Transaction::Claim { .. } => Skipped::Ignored,
+        }
+    }
+}
+
 fn apply(engine: &mut Engine, row: Result<Transaction, BadRow>) -> Result<(), Skipped> {
     let transaction = row?;
-    let skipped = match transaction {
-        Transaction::Deposit { .. } | Transaction::Withdrawal { .. } => Skipped::Refused,
-        Transaction::Claim { .. } => Skipped::Ignored,
-    };
+    let skipped = Skipped::by_engine(&transaction);
     engine.apply(transaction).map_err(skipped)
+}
+
+pub(crate) const BALANCES_HEADER: &str = "client,available,held,total,locked\n";
+
+/// One line of the balances, with its `\n` (I8).
+pub(crate) fn balance_row(ClientId(client): ClientId, account: &Account) -> String {
+    let (available, held, total) = (account.available(), account.held(), account.total());
+    format!("{client},{available},{held},{total},{}\n", account.is_locked())
 }
 
 fn write_balances(engine: &Engine, output: impl Write) -> io::Result<()> {
     let mut output = BufWriter::new(output);
-    writeln!(output, "client,available,held,total,locked")?;
-    for (ClientId(client), account) in engine.accounts() {
-        let (available, held, total) = (account.available(), account.held(), account.total());
-        writeln!(output, "{client},{available},{held},{total},{}", account.is_locked())?;
+    output.write_all(BALANCES_HEADER.as_bytes())?;
+    for (client, account) in engine.accounts() {
+        output.write_all(balance_row(client, account).as_bytes())?;
     }
     // Without this, an error in the last part would be lost.
     output.flush()
