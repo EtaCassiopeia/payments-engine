@@ -206,7 +206,7 @@ flowchart LR
 
 ## Server
 
-A bonus, built in task 11. The file command above does not change. The rules of this section get their IDs (S for the server, L for the locks) in the step that adds their tests, so there are none yet. The reasons are in D25 to D30.
+A bonus, built in task 11. The file command above does not change. The rules of this section get their IDs (S for the server, L for the locks) in the step that adds their tests, so the S rules have none yet. The reasons are in D25 to D30.
 
 A second program, `payments-server <address>`, listens on TCP. All connections share one ledger in memory. A connection is a stream of lines like a file, and the P rules hold for it, with the exceptions below.
 
@@ -266,6 +266,32 @@ The line without a line end is not applied. This is stricter than P13: a connect
 - A row that waits for an account holds nothing. So a busy client makes only its own rows wait.
 - A claim with the wrong client is ignored under the account that it names. It never touches the account of the deposit (R7).
 - `balances` holds all accounts together, copies them and lets go. The text is made afterwards.
+
+### L: rows at the same time
+
+| ID | Rule |
+|---|---|
+| L1 | Rows that run at the same time get the answers, and leave the balances, of some order of the same rows one at a time. In that order, the rows of one connection keep their order. |
+| L2 | A balances report shows all accounts as they were at one moment of that order. |
+
+The loom tests are named after these rules. They are not part of `cargo test`:
+
+```sh
+RUSTFLAGS="--cfg loom" cargo test --release --lib loom
+```
+
+We broke the code in the six ways of the model, one at a time. This is the test that failed each time:
+
+| Break | Caught by |
+|---|---|
+| The ID part before the account | `waiting_deposit_holds_no_part`, `waiting_claim_holds_no_part` |
+| Claims take the ID part first | `l1_withdrawal_and_dispute_of_one_client`, as a deadlock |
+| The ID part is free before the deposit is stored | `l1_dispute_behind_a_repeated_id` |
+| The state is read and stored in two lock periods | `l1_two_disputes_of_one_deposit` |
+| The ID is checked and marked in two lock periods | `l1_same_id_on_two_connections` |
+| Balances lock one account after the other | `l2_report_is_from_one_moment` |
+
+loom cannot see the first one. With the ID part first, every answer is still right, and only the waiting is wrong. The two tests for it use real threads and are part of `cargo test`.
 
 ### New modules
 

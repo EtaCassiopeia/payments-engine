@@ -6,7 +6,12 @@
 //! behind them. A row holds both locks until it is done, so that no other row sees a used ID
 //! without its deposit, or a state without its money.
 
+#[cfg(not(loom))]
 use std::sync::{Mutex, MutexGuard};
+
+// With these, loom can try every interleaving of the locks.
+#[cfg(loom)]
+use loom::sync::{Mutex, MutexGuard};
 
 use super::ledger::Records;
 use super::{Account, ClientId, Rejection, Transaction, TxId};
@@ -93,7 +98,165 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().expect("no row goes on after a panic under this lock")
 }
 
+/// A few threads on a ledger with two slots and two parts, in every interleaving.
 #[cfg(test)]
+#[cfg(loom)]
+mod loom_tests {
+    use loom::sync::Arc;
+    use loom::thread;
+
+    use super::super::{ClaimStep, Engine};
+    use super::*;
+
+    /// The client and the ID. Every amount is 5.
+    #[derive(Clone, Copy)]
+    enum Row {
+        Deposit(u16, u32),
+        Withdrawal(u16, u32),
+        Dispute(u16, u32),
+        Balances,
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum Answer {
+        Row(Result<(), Rejection>),
+        Balances(Vec<(ClientId, Account)>),
+    }
+
+    impl Row {
+        /// `None` for a balances report.
+        fn transaction(self) -> Option<Transaction> {
+            let amount = "5".parse().unwrap();
+            let ids = |client, tx| (ClientId(client), TxId(tx));
+            Some(match self {
+                Row::Deposit(client, tx) => {
+                    let (client, tx) = ids(client, tx);
+                    Transaction::Deposit { client, tx, amount }
+                }
+                Row::Withdrawal(client, tx) => {
+                    let (client, tx) = ids(client, tx);
+                    Transaction::Withdrawal { client, tx, amount }
+                }
+                Row::Dispute(client, tx) => {
+                    let (client, tx) = ids(client, tx);
+                    Transaction::Claim { client, tx, step: ClaimStep::Dispute }
+                }
+                Row::Balances => return None,
+            })
+        }
+
+        fn on_shared(self, engine: &SharedEngine) -> Answer {
+            match self.transaction() {
+                Some(transaction) => Answer::Row(engine.apply(transaction)),
+                None => Answer::Balances(engine.balances()),
+            }
+        }
+
+        fn on_engine(self, engine: &mut Engine) -> Answer {
+            match self.transaction() {
+                Some(transaction) => Answer::Row(engine.apply(transaction)),
+                None => Answer::Balances(balances(engine)),
+            }
+        }
+    }
+
+    fn balances(engine: &Engine) -> Vec<(ClientId, Account)> {
+        engine.accounts().map(|(client, account)| (client, account.clone())).collect()
+    }
+
+    /// The answers of every thread and the final balances, if `Engine` runs the rows one at a
+    /// time. `order` names the thread of each next row.
+    fn one_at_a_time(
+        before: &[Row],
+        threads: &[&[Row]],
+        order: &[usize],
+    ) -> (Vec<Vec<Answer>>, Vec<(ClientId, Account)>) {
+        let mut engine = Engine::default();
+        for row in before {
+            row.on_engine(&mut engine);
+        }
+        let mut answers: Vec<Vec<Answer>> = threads.iter().map(|_| Vec::new()).collect();
+        for thread in order {
+            let row = threads[*thread][answers[*thread].len()];
+            answers[*thread].push(row.on_engine(&mut engine));
+        }
+        (answers, balances(&engine))
+    }
+
+    /// Every order that keeps the rows of each thread in their order.
+    fn orders(left: &mut [usize], order: &mut Vec<usize>, all: &mut Vec<Vec<usize>>) {
+        if left.iter().all(|rows| *rows == 0) {
+            all.push(order.clone());
+        }
+        for thread in 0..left.len() {
+            if left[thread] > 0 {
+                left[thread] -= 1;
+                order.push(thread);
+                orders(left, order, all);
+                order.pop();
+                left[thread] += 1;
+            }
+        }
+    }
+
+    /// Runs `before` alone, and then the threads at the same time. Whatever the interleaving,
+    /// the result must be the one of `Engine` for some order.
+    fn check(before: &'static [Row], threads: &'static [&'static [Row]]) {
+        let mut all = Vec::new();
+        let mut left: Vec<usize> = threads.iter().map(|rows| rows.len()).collect();
+        orders(&mut left, &mut Vec::new(), &mut all);
+        let allowed: Vec<_> =
+            all.iter().map(|order| one_at_a_time(before, threads, order)).collect();
+
+        loom::model(move || {
+            let engine = Arc::new(SharedEngine::with_sizes(2, 2));
+            for row in before {
+                row.on_shared(&engine);
+            }
+            let run = |rows: &'static [Row]| {
+                let engine = Arc::clone(&engine);
+                thread::spawn(move || rows.iter().map(|row| row.on_shared(&engine)).collect())
+            };
+            let running: Vec<_> = threads.iter().map(|rows| run(rows)).collect();
+            let answers: Vec<Vec<Answer>> =
+                running.into_iter().map(|thread| thread.join().unwrap()).collect();
+            let seen = (answers, engine.balances());
+            assert!(allowed.contains(&seen), "no order of single rows gives {seen:?}");
+        });
+    }
+
+    #[test]
+    fn l1_same_id_on_two_connections() {
+        check(&[], &[&[Row::Deposit(0, 1)], &[Row::Deposit(1, 1)]]);
+    }
+
+    /// The second thread sees that the ID is used. So it must also see the deposit.
+    #[test]
+    fn l1_dispute_behind_a_repeated_id() {
+        check(&[], &[&[Row::Deposit(0, 1)], &[Row::Deposit(1, 1), Row::Dispute(1, 1)]]);
+    }
+
+    #[test]
+    fn l1_two_disputes_of_one_deposit() {
+        check(&[Row::Deposit(0, 1)], &[&[Row::Dispute(0, 1)], &[Row::Dispute(0, 1)]]);
+    }
+
+    /// One client, and two IDs in the same part: both threads need the same two locks.
+    #[test]
+    fn l1_withdrawal_and_dispute_of_one_client() {
+        check(&[Row::Deposit(0, 1)], &[&[Row::Withdrawal(0, 3)], &[Row::Dispute(0, 1)]]);
+    }
+
+    /// The report may show no deposit, the first one or both, but never the second one alone.
+    #[test]
+    fn l2_report_is_from_one_moment() {
+        check(&[], &[&[Row::Deposit(0, 1), Row::Deposit(1, 2)], &[Row::Balances]]);
+    }
+}
+
+// These use real threads and the locks of the standard library.
+#[cfg(test)]
+#[cfg(not(loom))]
 mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::thread;

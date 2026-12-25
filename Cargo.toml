@@ -13,6 +13,10 @@ thiserror = "2"
 # The other features are for tests that crash or hang, and need 18 more packages.
 proptest = { version = "1", default-features = false, features = ["std"] }
 
+# Only for the loom tests of the shared ledger, which have their own build.
+[target.'cfg(loom)'.dev-dependencies]
+loom = "0.7"
+
 # Big files should be fast with a plain `cargo run` too.
 [profile.dev]
 opt-level = 3
@@ -20,8 +24,8 @@ overflow-checks = true
 
 [lints.rust]
 unsafe_code = "forbid"
-# `cargo kani` sets this for the proofs in the engine.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+# `cargo kani` sets the first one for the proofs in the engine. We set the second one for loom.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(loom)"] }
 
 # `clippy.toml` allows some of these in tests. The engine adds two more in `src/engine/mod.rs`.
 [lints.clippy]

@@ -157,7 +157,7 @@ The file command must give exactly the same output after every part. A new rule 
 - **Files:** `src/engine/shared.rs`, `mod.rs`, `account.rs`, `tests/histories.rs`
 - **Done when:** random histories give the same result for every row, and the same balances, as `Engine`. A poisoned lock is not entered again.
 
-### [ ] 11.6 loom tests
+### [x] 11.6 loom tests
 - **Goal:** try every interleaving of a few threads on the real code. Add `loom`, only for these tests.
 - **Rules:** L1, L2 (new)
 - **Files:** `Cargo.toml`, `Cargo.lock`, `src/engine/shared.rs`, `docs/design.md`
@@ -204,4 +204,6 @@ The file command must give exactly the same output after every part. A new rule 
 - **Goal:** check the feature and run loom.
 - **Rules:** none
 - **Files:** `.github/workflows/ci.yml`
-- **Done when:** Clippy and the tests run with and without the feature, loom has its own job, and the oldest Rust version builds the server too.
+- **Also:** Clippy for the loom tests, in the loom job. The normal Clippy run does not see them, because they are behind `cfg(loom)`.
+- **Careful:** the loom job never uses `--all-features` or the feature `server`. `--cfg loom` is set for every package, and `tokio` has its own code behind that name, which does not build this way.
+- **Done when:** Clippy and the tests run with and without the feature, loom has its own job without the feature, and the oldest Rust version builds the server too.
