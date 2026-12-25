@@ -51,7 +51,7 @@ type WholeInput<R> = Chain<Chain<Cursor<Vec<u8>>, R>, &'static [u8]>;
 pub struct TransactionReader<R> {
     csv: csv::Reader<WholeInput<R>>,
     record: ByteRecord,
-    /// `None` if the file is empty or has only blank lines.
+    /// `None` if the file is empty or has only blank lines, and after an error.
     columns: Option<Columns>,
 }
 
@@ -85,8 +85,15 @@ impl<R: Read> Iterator for TransactionReader<R> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let columns = self.columns.as_ref()?;
-        let line = next_row(&mut self.csv, &mut self.record).transpose()?;
-        Some(line.map(|line| Row { line, result: columns.parse(&self.record) }))
+        match next_row(&mut self.csv, &mut self.record) {
+            Ok(Some(line)) => Some(Ok(Row { line, result: columns.parse(&self.record) })),
+            Ok(None) => None,
+            Err(error) => {
+                // The rows after this error can't be trusted, so the reader ends here.
+                self.columns = None;
+                Some(Err(error))
+            }
+        }
     }
 }
 
@@ -457,6 +464,15 @@ mod tests {
         // The empty line comes first, so the message names that one.
         let file = format!("{header}\ndeposit,1,2,\"5\ndeposit,1,3,5\n");
         assert_eq!(stop_error(file), line_break(2));
+    }
+
+    #[test]
+    fn e3_reader_ends_after_a_stop_error() {
+        let file = "type,client,tx,amount\ndeposit,1,1,\"5\n\"\ndeposit,1,2,5\n";
+        let mut rows = TransactionReader::new(file.as_bytes()).unwrap();
+        assert!(matches!(rows.next(), Some(Err(ReadError::LineBreak(2)))));
+        // The row after the error looks fine, but its line can no longer be trusted.
+        assert!(rows.next().is_none());
     }
 
     #[test]
