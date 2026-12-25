@@ -339,7 +339,8 @@ loom cannot see the first one. With the ID part first, every answer is still rig
 | Module | Main types | Job |
 |---|---|---|
 | `engine/shared.rs` | `SharedEngine` | The ledger behind locks. Only the standard library. |
-| `server.rs` | `listen`, `Times`, `ConnectionPanicked` | One connection, and the listener. Only with the feature `server`. |
+| `server.rs` | `listen`, `Times`, `ConnectionPanicked` | Accepts the clients, with the limit and the stop. Only with the feature `server`. Its tests cover the connection too. |
+| `server/connection.rs` | | One connection: lines in, answers out, and its times. |
 | `bin/payments-server.rs` | | The address and the exit code. Only with the feature `server`. |
 
 ### How we know the locks are right
