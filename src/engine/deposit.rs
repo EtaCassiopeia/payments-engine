@@ -24,15 +24,21 @@ pub(super) fn apply_step(
     amount: Amount,
     account: &mut Account,
 ) -> Result<DepositState, Rejection> {
-    use {ClaimStep::*, DepositState::*};
+    // No glob import of the variants: after a rename, a bare name in a pattern would be a new
+    // variable that matches everything.
+    use {ClaimStep as Step, DepositState as State};
 
     match (state, step) {
-        (Normal, Dispute) => account.hold(amount).map(|()| Disputed),
-        (Normal, Resolve | Chargeback) => Err(Rejection::NotDisputed),
-        (Disputed, Dispute) => Err(Rejection::AlreadyDisputed),
-        (Disputed, Resolve) => account.release(amount).map(|()| Normal),
-        (Disputed, Chargeback) => account.charge_back(amount).map(|()| ChargedBack),
-        (ChargedBack, Dispute | Resolve | Chargeback) => Err(Rejection::ChargedBack),
+        (State::Normal, Step::Dispute) => account.hold(amount).map(|()| State::Disputed),
+        (State::Normal, Step::Resolve | Step::Chargeback) => Err(Rejection::NotDisputed),
+        (State::Disputed, Step::Dispute) => Err(Rejection::AlreadyDisputed),
+        (State::Disputed, Step::Resolve) => account.release(amount).map(|()| State::Normal),
+        (State::Disputed, Step::Chargeback) => {
+            account.charge_back(amount).map(|()| State::ChargedBack)
+        }
+        (State::ChargedBack, Step::Dispute | Step::Resolve | Step::Chargeback) => {
+            Err(Rejection::ChargedBack)
+        }
     }
 }
 
