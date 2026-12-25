@@ -1,5 +1,6 @@
 //! One connection: lines go in and answers come out (S1 to S10, S15 to S18).
 
+use std::borrow::Cow;
 use std::future::pending;
 use std::io;
 use std::time::Duration;
@@ -110,8 +111,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Connection<'_, R, W> {
                 Ok(Line::Blank | Line::Header) => {}
                 Ok(Line::Row(row)) => {
                     let answer = match apply(self.ledger, row) {
-                        Ok(()) => "ok\n".to_string(),
-                        Err(skipped) => format!("line {number}: {skipped}\n"),
+                        Ok(()) => Cow::Borrowed("ok\n"),
+                        Err(skipped) => Cow::Owned(format!("line {number}: {skipped}\n")),
                     };
                     within(self.time, self.output.write_all(answer.as_bytes())).await?;
                 }
