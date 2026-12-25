@@ -23,6 +23,29 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      # Once more with the server, which is behind a feature.
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --all-features
+
+  # Tries every interleaving of the locks in the shared ledger.
+  loom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # This is set for every package. `tokio` has its own code behind the same name, and it does
+      # not build this way. So this job never uses the feature `server` or `--all-features`.
+      RUSTFLAGS: --cfg loom
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      # The normal Clippy run does not see the loom tests.
+      - run: cargo clippy --locked --lib --profile test -- -D warnings
+      - run: cargo test --locked --release --lib loom
 
   oldest-rust:
     runs-on: ubuntu-latest
@@ -36,6 +59,7 @@ jobs:
           version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[0].rust_version')
           rustup toolchain install "$version" --profile minimal
           cargo "+$version" build --locked
+          cargo "+$version" build --locked --all-features
 
   proofs:
     runs-on: ubuntu-latest

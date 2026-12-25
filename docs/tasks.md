@@ -201,7 +201,7 @@ The file command must give exactly the same output after every part. A new rule 
 - **Files:** `README.md`
 - **Done when:** every command in it was run as written.
 
-### [ ] 11.13 CI
+### [x] 11.13 CI
 - **Goal:** check the feature and run loom.
 - **Rules:** none
 - **Files:** `.github/workflows/ci.yml`
