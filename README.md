@@ -66,11 +66,11 @@ cargo mutants
 
 None of this can show that we understood the task correctly. That is why the assumptions come first.
 
-## Big files and a server
+## Big files
 
 The file is read as a stream, but we remember every transaction ID, to find repeated ones and to dispute old deposits. On an Apple M4, with `--release`, 10 million rows took 2 seconds and 0.84 GB, and 100 million rows took 24 seconds and 6.7 GB. [D21](docs/decisions.md) says how we measured, and what we would change for bigger files.
 
-There is no server. The engine could be used in one, because it has no input or output of its own. All streams would have to share the accounts and the check of the IDs. The IDs would have to go to disk, because they grow for as long as the server runs. We would also need rules for the order between streams, for a stream that breaks, and for a restart.
+This branch has no server. The engine can be used in one, because it has no input or output of its own. See the bonus below.
 
 ## Known risks
 
@@ -78,6 +78,16 @@ There is no server. The engine could be used in one, because it has no input or 
 - A file that was cut short can look complete.
 
 Two rare ones are in [docs/decisions.md](docs/decisions.md#known-risks).
+
+## Bonus: a small server
+
+The branch [`server`](https://github.com/EtaCassiopeia/payments-engine/tree/server) has a small async TCP server on the same engine. It is one node, and everything is in memory only.
+
+- Tokio serves many connections, and tower limits how many.
+- Every client has its own lock. With many clients that is about 3 times faster than one lock around everything.
+- A TLA+ model checks the design of the locks, and loom tests check the code.
+
+The details are in the README of that branch.
 
 ## Use of AI
 
